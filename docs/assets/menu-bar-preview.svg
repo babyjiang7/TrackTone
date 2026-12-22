@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 620" role="img" aria-labelledby="title desc">
+  <title id="title">TrackTone menu bar preview</title>
+  <desc id="desc">Illustration of the TrackTone menu bar panel with current track, output, preset and controls.</desc>
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eef3fb"/><stop offset="1" stop-color="#d9e2f2"/></linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f7f9fd"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#20304d" flood-opacity=".2"/></filter>
+  </defs>
+  <rect width="1600" height="620" fill="url(#wall)"/>
+  <rect x="0" y="0" width="1600" height="58" fill="#1c2432"/>
+  <circle cx="38" cy="29" r="10" fill="#6c7b95"/><circle cx="70" cy="29" r="10" fill="#6c7b95"/>
+  <text x="1260" y="36" fill="#dce5f2" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="22">Wed 01:58</text>
+  <rect x="1360" y="7" width="198" height="44" rx="12" fill="#2e5cc7"/>
+  <text x="1382" y="36" fill="#fff" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-weight="700" font-size="22">EQ · 平直</text>
+  <g filter="url(#shadow)">
+    <rect x="760" y="72" width="580" height="500" rx="22" fill="url(#panel)" stroke="#c8d2e1" stroke-width="2"/>
+  </g>
+  <text x="796" y="116" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="22">♪ 周杰伦 – 晴天</text>
+  <text x="796" y="147" fill="#71809a" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16">输出：内置扬声器</text>
+  <line x1="792" y1="172" x2="1308" y2="172" stroke="#dbe2ed"/>
+  <text x="796" y="211" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-weight="700" font-size="18">手动 Preset</text>
+  <text x="796" y="250" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">平直（flat）</text>
+  <text x="796" y="286" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">流行（pop）</text>
+  <text x="796" y="322" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">古典（classical）</text>
+  <line x1="792" y1="350" x2="1308" y2="350" stroke="#dbe2ed"/>
+  <text x="796" y="390" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">手动 EQ…</text>
+  <text x="796" y="428" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">自动跟随歌曲</text>
+  <text x="796" y="466" fill="#273348" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">按歌频谱修正</text>
+  <text x="796" y="530" fill="#70809a" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="15">⌥⌘E  暂停 EQ（恢复原声）</text>
+  <text x="70" y="430" fill="#5b6c86" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="24">TrackTone</text>
+  <text x="70" y="470" fill="#8795aa" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="19">原声优先的 macOS 系统音频 DSP 实验</text>
+</svg>

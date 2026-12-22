@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">TrackTone icon</title>
+  <desc id="desc">A blue and violet rounded square with ten white equalizer bars.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3678ff"/>
+      <stop offset="1" stop-color="#8b4dff"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="18" y="18" width="476" height="476" rx="112" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="238" rx="112" fill="url(#shine)"/>
+  <g fill="#fff">
+    <rect x="82" y="216" width="25" height="92" rx="12.5"/>
+    <rect x="122" y="174" width="25" height="176" rx="12.5"/>
+    <rect x="162" y="128" width="25" height="268" rx="12.5"/>
+    <rect x="202" y="194" width="25" height="136" rx="12.5"/>
+    <rect x="242" y="98" width="25" height="328" rx="12.5"/>
+    <rect x="282" y="156" width="25" height="212" rx="12.5"/>
+    <rect x="322" y="118" width="25" height="288" rx="12.5"/>
+    <rect x="362" y="184" width="25" height="156" rx="12.5"/>
+    <rect x="402" y="142" width="25" height="240" rx="12.5"/>
+  </g>
+</svg>

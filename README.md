@@ -27,6 +27,22 @@ cd demo
 
 首次运行需要「音频录制」权限；首次读 Music 会弹「自动化」授权。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/assets/tracktone-icon.svg" width="160" alt="TrackTone icon">
+</p>
+
+<p align="center">
+  <img src="docs/assets/menu-bar-preview.svg" width="800" alt="TrackTone menu bar preview">
+</p>
+
+<p align="center">
+  <img src="docs/assets/manual-eq-preview.svg" width="800" alt="TrackTone manual EQ preview">
+</p>
+
+这些是干净的界面矢量预览图，避免把开发机桌面或其它应用窗口带进公开仓库。
+
 ## 项目状态
 
 这是一个面向 Apple Silicon 的 macOS 实验性开源 demo。它已经完成本机实时链路、设备切换、自动 preset、手动 EQ 和离线自检，当前定位仍是个人使用与技术验证。
@@ -47,7 +63,7 @@ cd demo
 - 自动 EQ 分析的是当前输出设备上的系统混音，可能包含其它应用、通知音或系统提示音。
 - Safari / Chrome 中真实播放的 YouTube、长时间稳定性和完整耳机设备矩阵仍未充分验证。
 - 内置扬声器 baseline 当前为零，耳机 baseline 使用 VLC 预设的插值版本，听感仍需要按设备验证。
-- 当前构建使用本地 ad-hoc 签名，未公证。`OSAtomic` 仍在实时无锁路径中使用，后续可以替换为现代原子实现。
+- 当前构建使用本地 ad-hoc 签名，未公证。实时路径使用 C11 `stdatomic` 封装，仍需在更多硬件和长时间运行中继续验证。
 
 ## 目录
 
@@ -55,6 +71,7 @@ cd demo
 NOTES.md            调研 + 每一轮改动记录
 README.md           ← 这个
 LICENSE             MIT
+docs/assets/        图标与界面预览图
 demo/               源码、构建脚本、自检工具
   Sources/EqDemo/   主程序
   Sources/OutputSwitch/  设备切换测试工具
