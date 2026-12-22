@@ -307,4 +307,6 @@
 - genre 映射加：`instrumental` → acoustic（英文）、中文 纯音乐/器乐 → acoustic。
 - `--selftest-genre-map` 扩到 11 条 → OK；重编重启 00:14:18（PID 36359）。
 - 发现新未命中：`Soundtrack`（Raphael Beau – Dernier vol）→ 默认 pop（待定要不要映射）。
+- 后补（00:16）：`Soundtrack` / `score` / `原声带` / `配乐` → classical；selftest-genre-map 13 条 OK；
+  重启 00:16:48（PID 38620）。
 

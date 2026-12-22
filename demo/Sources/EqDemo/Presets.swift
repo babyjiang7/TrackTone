@@ -116,6 +116,7 @@ enum Presets {
             (["节奏布鲁斯", "灵魂乐"], "rnb"),
             (["人声", "播客", "有声书", "演讲"], "vocal"),
             (["诵读"], "speech"),
+            (["原声带", "配乐"], "classical"),
             (["原声", "纯音乐", "器乐"], "acoustic"),
             (["流行", "国语", "华语", "粤语", "民谣", "乡村"], "pop"),
         ]
@@ -136,6 +137,7 @@ enum Presets {
         if g.contains("speech") || g.contains("spoken") { return (all["speech"]!, true) }
         if g.contains("jazz") || g.contains("blues") { return (all["jazz"]!, true) }
         if g.contains("classical") || g.contains("opera") || g.contains("orchestra") { return (all["classical"]!, true) }
+        if g.contains("soundtrack") || g.contains("score") { return (all["classical"]!, true) }
         if g.contains("rnb") || g.contains("r&b") || g.contains("soul") { return (all["rnb"]!, true) }
         if g.contains("vocal") || g.contains("podcast") || g.contains("audiobook") || g.contains("speech") {
             return (all["vocal"]!, true)

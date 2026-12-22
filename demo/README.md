@@ -268,7 +268,7 @@ CLI 选项：
   修：`forGenre(genre, title:)` 先看标题（含「钢琴」/「piano」→ piano）再看 genre；
   `--selftest-genre-map` 加 7 条断言 → OK（`Instrumental` + `晴天 (钢琴版)` → piano）。
 - **第 15 轮（规则补厚）**：标题关键词表 钢琴/吉他/unplugged/小提琴/remix/纯音乐 → 对应 preset；
-  `instrumental` → acoustic；`--selftest-genre-map` 11 条 OK。
+  `instrumental` → acoustic；`Soundtrack`/`score`/`原声带`/`配乐` → classical；`--selftest-genre-map` 13 条 OK。
 - **未验证**：听感（好不好听）—— 已降级为最后的 sanity check，不再是验收标准。
 
 ## 文件
