@@ -271,6 +271,7 @@ CLI 选项：
 - **第 15 轮（规则补厚）**：标题关键词表 钢琴/吉他/unplugged/小提琴/remix/纯音乐 → 对应 preset；
   `instrumental` → acoustic；`Soundtrack`/`score`/`原声带`/`配乐` → classical；**都不中 → 默认 flat（平直，全 0）**；
   `--selftest-genre-map` 15 条 OK。
+- **第 17 轮（暂停/启动爆音）**：`stop()` 前 `fadeOut(60 ms)` + `start()` 后 80 ms 淡入（preamp −60 → target）；
 - **未验证**：听感（好不好听）—— 已降级为最后的 sanity check，不再是验收标准。
 
 ## 文件

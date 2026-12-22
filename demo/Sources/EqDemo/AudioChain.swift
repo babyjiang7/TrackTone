@@ -451,10 +451,12 @@ final class AudioChain {
         eqNode = eq
         // On a (re)start snap straight to the current effective target (base preset + correction)
         // so a stop mid-ramp can never resume stuck at an intermediate gain.
+        // Preamp starts at −60 dB and fades in after start (see end of start()) — starting the
+        // tap otherwise pops because the waveform begins abruptly.
         let target = effectiveTarget()
         ramp = nil
         currentGains = target.gains
-        currentPreamp = target.preamp
+        currentPreamp = -60
         pushCurrentGains()
 
         let limiterDescription = AudioComponentDescription(
@@ -555,12 +557,33 @@ final class AudioChain {
 
         isRunning = true
         didStart = true
+
+        // Fade in from silence (80 ms) so starting the tap doesn't pop.
+        ramp = Ramp(from: currentGains, to: currentGains, fromPreamp: -60, toPreamp: target.preamp,
+                    start: ProcessInfo.processInfo.systemUptime, duration: 0.08)
     }
 
     func stop() {
+        fadeOut(seconds: 0.06)
         teardown()
         isRunning = false
         ramp = nil   // a stopped chain is not "ramping" (also silences the [ramp] trace)
+    }
+
+    /// Ramp the master gain down to silence and wait for it (blocking ≤ ~0.1 s).
+    /// Run right before teardown so stopping the chain doesn't cut the waveform mid-sample.
+    private func fadeOut(seconds: Double) {
+        guard isRunning, eqNode != nil else { return }
+        ramp = Ramp(from: currentGains, to: currentGains,
+                    fromPreamp: currentPreamp, toPreamp: -60,
+                    start: ProcessInfo.processInfo.systemUptime, duration: seconds)
+        let deadline = Date().addingTimeInterval(seconds + 0.05)
+        while ramp != nil, Date() < deadline {
+            advanceRamp()
+            usleep(6_000)
+        }
+        eqNode?.globalGain = -60
+        currentPreamp = -60
     }
 
     /// Idempotent teardown. Destroys the tap LAST and unconditionally: while a `.muted` tap

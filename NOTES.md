@@ -322,3 +322,12 @@
 - 修：`OutputDeviceProfile.baseline` 的 builtinSpeaker 改为全 0（MacBook 扬声器 Apple 已调音）；headphone 的 VLC 曲线留着（同样有叠太狠风险，待实测）。
 - 重编重启 00:25:31（PID 44489）；实测 classical band1 gain +5.3 = 2.7 + corr 2.6（无 baseline）✓。
 
+
+### 第十七轮（00:35–00:38）：暂停/启动 EQ 的爆音 → fade out / fade in
+
+- 用户：「暂停/启动 eq 似乎会触发爆音」。`stop()` 直接 `teardown()`（停 IOProc/engine → 销毁 tap）
+  会从波形中间硬切 → 咔。
+- 修：`AudioChain.stop()` 先 `fadeOut(0.06)`（globalGain → −60 dB，阻塞 ≤0.1s 走 advanceRamp 再 teardown）；
+  `start()` 时 currentPreamp 从 −60 起（pushCurrentGains 后），启动末尾 ramp 80 ms 淡入到 target.preamp。
+- 验证：重编重启 00:37:40（PID 53437），启动日志 `[ramp] band1 gain 0.01→0.07→0.18→0.30`（从静音爬升）。
+  （音听起来是否还有咔，待用户试确认；unmute 瞬间的切换我们控制不了。）
