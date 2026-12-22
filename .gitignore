@@ -1,3 +1,6 @@
 .DS_Store
 .alma-snapshots/
+.build/
+build/
+*.log
 demo/tools/np_bridge/*.dylib

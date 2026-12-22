@@ -26,6 +26,28 @@ cd demo
 
 首次运行需要「音频录制」权限；首次读 Music 会弹「自动化」授权。
 
+## 项目状态
+
+这是一个面向 Apple Silicon 的 macOS 实验性开源 demo。它已经完成本机实时链路、设备切换、自动 preset、手动 EQ 和离线自检，当前定位仍是个人使用与技术验证。
+
+当前验证环境是 macOS 27.3、Apple Silicon。Swift Package 的最低部署版本是 macOS 14.2。项目没有提供公证安装包，也没有按 Mac App Store 发布路径设计。
+
+## 权限、隐私与网络
+
+- Core Audio process tap 使用「音频录制」权限。音频在内存中经过 EQ 后回放，项目不会默认把音频写入文件或上传。
+- `--analysis-csv` 和 `--log` 只有在用户显式指定路径时才会写文件。
+- 读取 Apple Music / Spotify 当前播放信息时，系统可能请求 AppleEvents 自动化权限。
+- 流派本地映射未命中时，默认会把艺人名和歌名查询 MusicBrainz，随后可能查询 iTunes Search。使用 `--no-lookup` 可以关闭网络流派查询。
+- now-playing 主路径使用 MediaRemote per-client 私有 API，并通过 `/usr/bin/perl` 加载桥接 dylib。这个路径可能随 macOS 更新失效，也不适合直接走 Mac App Store 审核。
+
+## 已知限制
+
+- 目标曲线来自 4 首歌的 10 个分析窗口，属于实验参数，不代表通用音乐标准。
+- 自动 EQ 分析的是当前输出设备上的系统混音，可能包含其它应用、通知音或系统提示音。
+- Safari / Chrome 中真实播放的 YouTube、长时间稳定性和完整耳机设备矩阵仍未充分验证。
+- 内置扬声器 baseline 当前为零，耳机 baseline 使用 VLC 预设的插值版本，听感仍需要按设备验证。
+- 当前构建使用本地 ad-hoc 签名，未公证。`OSAtomic` 仍在实时无锁路径中使用，后续可以替换为现代原子实现。
+
 ## 目录
 
 ```
@@ -49,6 +71,8 @@ $BIN --selftest-overrides   # preset 记忆（歌 / 歌手 / 旧文件兼容）
 $BIN --selftest-settings    # 开关持久化
 $BIN --selftest-response    # 离线频响（真 AVAudioUnitEQ 逐 band）+ 响度
 $BIN --selftest-click       # 硬切 vs ramp 的最大样本跳变（爆音）
+$BIN --selftest-genre-map   # genre / 标题到 preset 的映射
+$BIN --selftest-ring        # RingBuffer 跨环绕、欠载和溢出边界
 ```
 
 ## 已知未做 / 注意
