@@ -18,6 +18,7 @@ struct Options {
     var analysisCSV: String? = nil
     var restartAfter: Double = 0
     var selftestAnalyzer = false
+    var selftestRing = false
     var selftestOverrides = false
     var selftestSettings = false
     var selftestResponse = false
@@ -55,15 +56,15 @@ func log(_ message: String) {
 /// Background lookup thread → main loop handoff (the main loop is a plain `while`, no run loop).
 final class LookupMailbox {
     private let lock = NSLock()
-    private var entries: [(token: Int, result: GenreLookupResult?)] = []
+    private var entries: [(token: Int, identity: String, result: GenreLookupResult?)] = []
 
-    func post(token: Int, result: GenreLookupResult?) {
+    func post(token: Int, identity: String, result: GenreLookupResult?) {
         lock.lock()
-        entries.append((token, result))
+        entries.append((token, identity, result))
         lock.unlock()
     }
 
-    func take() -> [(token: Int, result: GenreLookupResult?)] {
+    func take() -> [(token: Int, identity: String, result: GenreLookupResult?)] {
         lock.lock()
         let out = entries
         entries.removeAll()
@@ -152,6 +153,10 @@ final class Runtime {
     private let mailbox = LookupMailbox()
     private let probeMailbox = ProbeMailbox()
     private var lookupToken = 0
+    private var lookupIdentity = ""
+    private var analysisWarmupUntil = Date.distantPast
+    private var analysisWarmupFlushed = true
+    private let analysisWarmupSeconds = 1.0
     private var lastPoll = Date.distantPast
     private var lastMeter = Date()
     private var lastAnalysisDate = Date()
@@ -233,8 +238,16 @@ final class Runtime {
 
     func stop() {
         persistSettings()   // make sure the last throttled manual-EQ change is on disk
+        invalidateLookup()
+        chain.clearAnalysis()
         chain.stop()
         onUpdate?()
+    }
+
+    private func invalidateLookup() {
+        lookupToken &+= 1
+        lookupIdentity = ""
+        lookupStatus = nil
     }
 
     // MARK: Menu-bar controls
@@ -291,6 +304,11 @@ final class Runtime {
 
     func setAutoFollow(_ on: Bool) {
         autoFollow = on
+        invalidateLookup()
+        chain.clearAnalysis()
+        smoothedCorrection = nil
+        appliedCorrection = nil
+        analysisWarmupUntil = Date().addingTimeInterval(analysisWarmupSeconds)
         if on {
             lastPoll = .distantPast
             lastIdentity = ""
@@ -302,11 +320,18 @@ final class Runtime {
 
     func setAnalysisOn(_ on: Bool) {
         analysisOn = on
+        chain.clearAnalysis()
+        lastSpectral = nil
+        smoothedCorrection = nil
+        appliedCorrection = nil
         if !on {
             chain.setCorrection([Float](repeating: 0, count: EQPreset.bandFrequencies.count), rampSeconds: 0.4)
-            lastSpectral = nil
-            smoothedCorrection = nil
-            appliedCorrection = nil
+            analysisWarmupUntil = .distantFuture
+            analysisWarmupFlushed = true
+        } else {
+            analysisWarmupUntil = Date().addingTimeInterval(analysisWarmupSeconds)
+            analysisWarmupFlushed = false
+            lastAnalysisDate = Date()
         }
         log("⌘ analysis = \(on)")
         persistSettings()
@@ -363,10 +388,14 @@ final class Runtime {
             if info.identity != lastIdentity {
                 lastIdentity = info.identity
                 nowPlaying = info
+                invalidateLookup()
+                lookupIdentity = info.identity
+                chain.clearAnalysis()
                 smoothedCorrection = nil
                 appliedCorrection = nil
+                analysisWarmupUntil = Date().addingTimeInterval(analysisWarmupSeconds)
+                analysisWarmupFlushed = false
                 if autoFollow {
-                    lookupToken += 1
                     lookupStatus = nil
                     if let remembered = overrides.preset(for: info),
                        let preset = Presets.named(remembered) {
@@ -389,7 +418,7 @@ final class Runtime {
                             let token = lookupToken
                             DispatchQueue.global(qos: .utility).async { [weak self] in
                                 let result = GenreLookup.lookup(artist: artist, title: title)
-                                self?.mailbox.post(token: token, result: result)
+                                self?.mailbox.post(token: token, identity: info.identity, result: result)
                             }
                             log("⇢ 本地流派未命中，后台查 MusicBrainz / iTunes…")
                         }
@@ -402,6 +431,12 @@ final class Runtime {
         } else if !lastIdentity.isEmpty {
             lastIdentity = ""
             nowPlaying = nil
+            invalidateLookup()
+            chain.clearAnalysis()
+            smoothedCorrection = nil
+            appliedCorrection = nil
+            analysisWarmupUntil = .distantFuture
+            analysisWarmupFlushed = true
             log("♪ now-playing 结束（播放器停了或关了）")
             onUpdate?()
         }
@@ -413,7 +448,8 @@ final class Runtime {
 
         // 1) digest finished background genre lookups
         for entry in mailbox.take() {
-            guard entry.token == lookupToken else { continue }   // track changed meanwhile
+            guard entry.token == lookupToken, entry.identity == lookupIdentity,
+                  let current = nowPlaying, current.identity == entry.identity else { continue }   // track/state changed meanwhile
             guard let result = entry.result else {
                 lookupStatus = "无结果"
                 log("⇢ genre lookup: no result (MusicBrainz + iTunes)")
@@ -497,7 +533,14 @@ final class Runtime {
         }
 
         // 6) per-song spectral analysis → gentle correction on top of the genre preset
-        if analysisOn, now.timeIntervalSince(lastAnalysisDate) >= 2.0 {
+        if analysisOn, now < analysisWarmupUntil {
+            // Keep the new track's first transition mix out of the first analysis window.
+        } else if analysisOn, !analysisWarmupFlushed {
+            // Discard audio captured during the warmup, so it cannot enter the first window.
+            chain.clearAnalysis()
+            analysisWarmupFlushed = true
+            lastAnalysisDate = now
+        } else if analysisOn, now.timeIntervalSince(lastAnalysisDate) >= 2.0 {
             lastAnalysisDate = now
             let audio = chain.takeAnalysisAudio()
             if let result = SpectralAnalyzer.analyze(
@@ -543,7 +586,7 @@ final class Runtime {
             let outPeak = String(format: "%.1f", meter.outPeakDBFS)
             let gain = String(format: "%+.1f", chain.currentFirstBandGain)
             let corr = String(format: "%+.1f", chain.correctionFirstBand)
-            log("[meter] 捕获 \(kFrames) | 渲染 \(kRendered) | 输出 \(kOut) kfr/s | in RMS \(rms) / 峰 \(peak) | out RMS \(outRms) / 峰 \(outPeak) dBFS | clip \(meter.clipCount) | preset: \(chain.activePresetName) | band1 gain: \(gain) dB (corr \(corr))")
+            log("[meter] 捕获 \(kFrames) | 渲染 \(kRendered) | 输出 \(kOut) kfr/s | in RMS \(rms) / 峰 \(peak) | out RMS \(outRms) / 峰 \(outPeak) dBFS | clip \(meter.clipCount) | underrun \(meter.underrunCount) | overflow \(meter.overflowCount) (analysis \(meter.analysisOverflowCount)) | preset: \(chain.activePresetName) | band1 gain: \(gain) dB (corr \(corr))")
 
             // Runaway guard: normal music never has an RMS above 0 dBFS. If it does for
             // two consecutive windows something is looping (e.g. feedback) → stop processing.

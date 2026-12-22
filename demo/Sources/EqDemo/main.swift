@@ -1,4 +1,5 @@
 import CoreAudio
+import Darwin
 import Foundation
 
 // MARK: - CLI
@@ -11,8 +12,10 @@ eqdemo — 最小链路：Core Audio process tap (muted) → AVAudioUnitEQ → �
 
   --seconds N        运行 N 秒后自动退出（默认 0 = 一直跑到 Ctrl-C）
   --preset NAME      强制某个 preset，不自动跟随歌曲
-                     （flat / pop / rock / edm / hiphop / jazz / classical / rnb / vocal
-                       或中文：平直 / 流行 / 摇滚 / 电子 / 嘻哈 / 爵士 / 古典 / 节奏布鲁斯 / 人声）
+                     （flat / pop / rock / edm / hiphop / jazz / classical / rnb / vocal /
+                       dance / acoustic / piano / latin / speech
+                       或中文：平直 / 流行 / 摇滚 / 电子 / 嘻哈 / 爵士 / 古典 / 节奏布鲁斯 /
+                       人声 / 舞曲 / 原声 / 钢琴 / 拉丁 / 诵读）
   --ramp-ms N        preset 切换的平滑时间，毫秒（默认 250）
   --poll N           now-playing 轮询间隔，秒（默认 0.5）
   --cycle N          每 N 秒轮换一个 preset（演示平滑 ramp，不跟随歌曲）
@@ -26,6 +29,7 @@ eqdemo — 最小链路：Core Audio process tap (muted) → AVAudioUnitEQ → �
   --eq-window        菜单栏模式下启动时直接打开「手动 EQ」窗口（测试用）
   --lookup A T       只做流派查询：艺人 A、歌名 T，然后退出
   --selftest-analyzer  只跑频谱分析器自检，然后退出
+  --selftest-ring      只跑 RingBuffer 并发边界自检，然后退出
   --selftest-overrides 只跑 preset 记忆（overrides）自检，然后退出
   --selftest-settings  只跑开关持久化（settings）自检，然后退出
   --selftest-response  离线测真实 EQ 链频响 + 响度（AVAudioEngine manual rendering），然后退出
@@ -79,6 +83,8 @@ func parseOptions(_ arguments: [String]) -> Options {
             options.eqWindowTest = true
         case "--selftest-analyzer":
             options.selftestAnalyzer = true
+        case "--selftest-ring":
+            options.selftestRing = true
         case "--selftest-overrides":
             options.selftestOverrides = true
         case "--selftest-settings":
@@ -134,6 +140,43 @@ func runAnalyzerSelfTest() {
     print("silence → \(SpectralAnalyzer.analyze(samples: silence, sampleRate: sampleRate) == nil ? "nil (ok)" : "UNEXPECTED result")")
 }
 
+func runRingSelfTest() {
+    let ring = RingBuffer(capacityFrames: 4, channels: 1)
+    let first: [Float] = [1, 2, 3]
+    first.withUnsafeBufferPointer { ring.write($0.baseAddress!, count: $0.count) }
+
+    var prefix = [Float](repeating: 0, count: 2)
+    let prefixCount = prefix.withUnsafeMutableBufferPointer {
+        ring.read($0.baseAddress!, count: $0.count)
+    }
+
+    let wrapped: [Float] = [4, 5, 6]
+    wrapped.withUnsafeBufferPointer { ring.write($0.baseAddress!, count: $0.count) }
+    var result = [Float](repeating: 0, count: 4)
+    let resultCount = result.withUnsafeMutableBufferPointer {
+        ring.read($0.baseAddress!, count: $0.count)
+    }
+
+    let overflowInput: [Float] = [7, 8, 9, 10, 11]
+    overflowInput.withUnsafeBufferPointer { ring.write($0.baseAddress!, count: $0.count) }
+    let overflows = ring.takeOverflowCount()
+    var drain = [Float](repeating: 0, count: 4)
+    _ = drain.withUnsafeMutableBufferPointer { ring.read($0.baseAddress!, count: $0.count) }
+    var missing = [Float](repeating: 0, count: 2)
+    let missingCount = missing.withUnsafeMutableBufferPointer {
+        ring.read($0.baseAddress!, count: $0.count)
+    }
+    let underruns = ring.takeUnderrunCount()
+
+    let wrappedOK = prefixCount == 2 && prefix == [1, 2]
+        && resultCount == 4 && result == [3, 4, 5, 6]
+    let countersOK = overflows == 1 && missingCount == 0 && underruns == 2
+    let ok = wrappedOK && countersOK
+    print("ring wrapped=\(wrappedOK) overflow=\(overflows) underrun=\(underruns)")
+    print(ok ? "selftest-ring OK" : "selftest-ring FAIL")
+    exit(ok ? 0 : 1)
+}
+
 func runOverridesSelfTest() {
     let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
         .appendingPathComponent("eqdemo-overrides-selftest-\(getpid()).json")
@@ -169,6 +212,32 @@ func runOverridesSelfTest() {
     exit(ok ? 0 : 1)
 }
 
+// MARK: - Single-instance guard
+
+private var eqDemoLockFD: Int32 = -1
+
+private func acquireSingleInstanceLock() -> Bool {
+    let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("EqDemo", isDirectory: true)
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let path = directory.appendingPathComponent("EqDemo.lock").path
+    let fd = open(path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+    guard fd >= 0 else { return false }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        close(fd)
+        return false
+    }
+    eqDemoLockFD = fd
+    return true
+}
+
+private func releaseSingleInstanceLock() {
+    guard eqDemoLockFD >= 0 else { return }
+    flock(eqDemoLockFD, LOCK_UN)
+    close(eqDemoLockFD)
+    eqDemoLockFD = -1
+}
+
 // MARK: - Main
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -182,6 +251,10 @@ if options.showHelp {
 if options.selftestAnalyzer {
     runAnalyzerSelfTest()
     exit(0)
+}
+
+if options.selftestRing {
+    runRingSelfTest()
 }
 
 if options.selftestOverrides {
@@ -270,6 +343,12 @@ if let logPath = options.logPath {
 
 // No args at all (e.g. double-clicked in Finder) or --menubar → menu-bar app.
 let menubarMode = options.menubar || arguments.isEmpty || arguments.contains { $0.hasPrefix("-psn_") }
+
+if !acquireSingleInstanceLock() {
+    fputs("EqDemo is already running\n", stderr)
+    exit(2)
+}
+defer { releaseSingleInstanceLock() }
 
 log("eqdemo starting — tap (muted) → AVAudioUnitEQ → output · \(menubarMode ? "menubar" : "cli") mode")
 

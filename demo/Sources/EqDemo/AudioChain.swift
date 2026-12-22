@@ -80,95 +80,192 @@ private func ownProcessAudioObjectID() -> AudioObjectID {
 
 // MARK: - Lock-free SPSC ring buffer (interleaved Float32)
 
-/// Producer = Core Audio IOProc thread (tap input), consumer = AVAudioEngine render thread.
+/// Atomic operations used by the realtime data path. OSAtomic is deprecated by Apple,
+/// but remains available on the macOS deployment target and does not allocate or wait.
+@inline(__always) private func atomicLoad(_ value: UnsafeMutablePointer<Int64>) -> Int64 {
+    OSAtomicAdd64Barrier(0, value)
+}
+
+@inline(__always) private func atomicStore(_ value: UnsafeMutablePointer<Int64>, _ newValue: Int64) {
+    while !OSAtomicCompareAndSwap64Barrier(atomicLoad(value), newValue, value) {}
+}
+
+@inline(__always) private func atomicExchange(_ value: UnsafeMutablePointer<Int64>, _ newValue: Int64) -> Int64 {
+    while true {
+        let oldValue = atomicLoad(value)
+        if OSAtomicCompareAndSwap64Barrier(oldValue, newValue, value) { return oldValue }
+    }
+}
+
+/// Producer = Core Audio IOProc thread, consumer = AVAudioEngine render thread.
+/// Indices are monotonic atomic counters. Each side owns its index and only reads
+/// the other one atomically, so there is no lock, allocation, or blocking in either
+/// realtime callback. One element is reserved to distinguish full from empty.
 final class RingBuffer {
     private let capacity: Int
     private let storage: UnsafeMutablePointer<Float>
-    private var writeIndex = 0
-    private var readIndex = 0
+    private var writeIndex: Int64 = 0
+    private var readIndex: Int64 = 0
+    private var underrunCount: Int64 = 0
+    private var overflowCount: Int64 = 0
 
     init(capacityFrames: Int, channels: Int) {
-        capacity = max(1, capacityFrames * max(channels, 1))
+        capacity = max(2, capacityFrames * max(channels, 1) + 1)
         storage = .allocate(capacity: capacity)
         storage.initialize(repeating: 0, count: capacity)
     }
 
-    deinit {
-        storage.deallocate()
-    }
+    deinit { storage.deallocate() }
 
     func write(_ source: UnsafePointer<Float>, count: Int) {
         guard count > 0 else { return }
-        var remaining = count
+        let write = atomicLoad(&writeIndex)
+        let read = atomicLoad(&readIndex)
+        let free = max(0, capacity - 1 - Int(write - read))
+        let toWrite = min(count, free)
+        if toWrite < count { OSAtomicAdd64Barrier(Int64(count - toWrite), &overflowCount) }
+        guard toWrite > 0 else { return }
+
+        var remaining = toWrite
         var offset = 0
+        var cursor = write
         while remaining > 0 {
-            let chunk = min(remaining, capacity - writeIndex)
-            storage.advanced(by: writeIndex).update(from: source.advanced(by: offset), count: chunk)
-            writeIndex = (writeIndex + chunk) % capacity
+            let index = Int(cursor % Int64(capacity))
+            let chunk = min(remaining, capacity - index)
+            storage.advanced(by: index).update(from: source.advanced(by: offset), count: chunk)
+            cursor += Int64(chunk)
             offset += chunk
             remaining -= chunk
         }
+        atomicStore(&writeIndex, cursor)
     }
 
-    func read(_ destination: UnsafeMutablePointer<Float>, count: Int) -> Int {
+    func read(_ destination: UnsafeMutablePointer<Float>, count: Int, recordUnderrun: Bool = true) -> Int {
         guard count > 0 else { return 0 }
-        let available = self.available
+        let read = atomicLoad(&readIndex)
+        let write = atomicLoad(&writeIndex)
+        let available = max(0, Int(write - read))
         let toRead = min(count, available)
+        if recordUnderrun, toRead < count {
+            OSAtomicAdd64Barrier(Int64(count - toRead), &underrunCount)
+        }
+        guard toRead > 0 else { return 0 }
+
         var remaining = toRead
         var offset = 0
+        var cursor = read
         while remaining > 0 {
-            let chunk = min(remaining, capacity - readIndex)
-            destination.advanced(by: offset).update(from: storage.advanced(by: readIndex), count: chunk)
-            readIndex = (readIndex + chunk) % capacity
+            let index = Int(cursor % Int64(capacity))
+            let chunk = min(remaining, capacity - index)
+            destination.advanced(by: offset).update(from: storage.advanced(by: index), count: chunk)
+            cursor += Int64(chunk)
             offset += chunk
             remaining -= chunk
         }
+        atomicStore(&readIndex, cursor)
         return toRead
     }
 
-    private var available: Int {
-        let write = writeIndex
-        let read = readIndex
-        if write >= read { return write - read }
-        return capacity - read + write
+    /// Drops all queued samples without touching the realtime producer/consumer path.
+    /// The main thread uses this at song/lifecycle boundaries.
+    func clear() {
+        let write = atomicLoad(&writeIndex)
+        atomicStore(&readIndex, write)
+        atomicStore(&underrunCount, 0)
+        atomicStore(&overflowCount, 0)
     }
+
+    func takeUnderrunCount() -> Int { Int(atomicExchange(&underrunCount, 0)) }
+    func takeOverflowCount() -> Int { Int(atomicExchange(&overflowCount, 0)) }
 }
 
 // MARK: - Realtime globals (touched from the Core Audio IO thread)
 
 private nonisolated(unsafe) var rtRing: RingBuffer?
+private nonisolated(unsafe) var rtAnalysisRing: RingBuffer?
 private nonisolated(unsafe) var rtChannels: Int = 2
 private nonisolated(unsafe) var rtScratch: UnsafeMutablePointer<Float>?
 private nonisolated(unsafe) var rtScratchCapacity = 0
-private nonisolated(unsafe) var rtFramesCaptured = 0
-private nonisolated(unsafe) var rtFramesRendered = 0
-private nonisolated(unsafe) var rtEnergySum: Float = 0
-private nonisolated(unsafe) var rtEnergyCount = 0
-private nonisolated(unsafe) var rtPeak: Float = 0
-
-// Output-side meter (tapped from mainMixerNode, i.e. after EQ + limiter)
-private nonisolated(unsafe) var rtOutEnergySum: Float = 0
-private nonisolated(unsafe) var rtOutCount = 0
-private nonisolated(unsafe) var rtOutPeak: Float = 0
-private nonisolated(unsafe) var rtOutClipCount = 0
-private nonisolated(unsafe) var rtOutFrames = 0
-
-// Mono ring for the per-song spectral analysis (fed by the IOProc, drained by the main loop)
-private nonisolated(unsafe) var rtAnalysisRing: RingBuffer?
 private nonisolated(unsafe) var rtMonoScratch: UnsafeMutablePointer<Float>?
 private nonisolated(unsafe) var rtMonoScratchCapacity = 0
+private nonisolated(unsafe) var rtCallbackGeneration: Int64 = 0
+
+/// Meter writes use CAS on the bit representation of Float values. take() exchanges
+/// each field with zero, giving the main thread a complete interval snapshot without
+/// clearing a value that the audio thread has just added.
+private final class RealtimeMeter {
+    private var framesCaptured: Int64 = 0
+    private var framesRendered: Int64 = 0
+    private var energyBits: Int64 = 0
+    private var energyCount: Int64 = 0
+    private var peakBits: Int64 = 0
+    private var outEnergyBits: Int64 = 0
+    private var outCount: Int64 = 0
+    private var outPeakBits: Int64 = 0
+    private var outClipCount: Int64 = 0
+    private var outFrames: Int64 = 0
+
+    @inline(__always) private func addFloat(_ field: UnsafeMutablePointer<Int64>, _ value: Float) {
+        while true {
+            let oldBits = atomicLoad(field)
+            let old = Float(bitPattern: UInt32(truncatingIfNeeded: oldBits))
+            let newBits = Int64(Int32(bitPattern: (old + value).bitPattern))
+            if OSAtomicCompareAndSwap64Barrier(oldBits, newBits, field) { return }
+        }
+    }
+
+    @inline(__always) private func maxFloat(_ field: UnsafeMutablePointer<Int64>, _ value: Float) {
+        while true {
+            let oldBits = atomicLoad(field)
+            let old = Float(bitPattern: UInt32(truncatingIfNeeded: oldBits))
+            if value <= old { return }
+            if OSAtomicCompareAndSwap64Barrier(oldBits, Int64(Int32(bitPattern: value.bitPattern)), field) { return }
+        }
+    }
+
+    func reset() {
+        atomicStore(&framesCaptured, 0); atomicStore(&framesRendered, 0)
+        atomicStore(&energyBits, 0); atomicStore(&energyCount, 0); atomicStore(&peakBits, 0)
+        atomicStore(&outEnergyBits, 0); atomicStore(&outCount, 0); atomicStore(&outPeakBits, 0)
+        atomicStore(&outClipCount, 0); atomicStore(&outFrames, 0)
+    }
+
+    func addInput(frames: Int, energy: Float, count: Int, peak: Float) {
+        OSAtomicAdd64Barrier(Int64(frames), &framesCaptured)
+        addFloat(&energyBits, energy); OSAtomicAdd64Barrier(Int64(count), &energyCount); maxFloat(&peakBits, peak)
+    }
+    func addRendered(frames: Int) { OSAtomicAdd64Barrier(Int64(frames), &framesRendered) }
+    func addOutput(frames: Int, energy: Float, count: Int, peak: Float, clips: Int) {
+        OSAtomicAdd64Barrier(Int64(frames), &outFrames); addFloat(&outEnergyBits, energy)
+        OSAtomicAdd64Barrier(Int64(count), &outCount); maxFloat(&outPeakBits, peak)
+        OSAtomicAdd64Barrier(Int64(clips), &outClipCount)
+    }
+
+    func take() -> (frames: Int, rendered: Int, energy: Float, count: Int, peak: Float,
+                   outFrames: Int, outEnergy: Float, outCount: Int, outPeak: Float, clips: Int) {
+        func takeFloat(_ field: UnsafeMutablePointer<Int64>) -> Float {
+            Float(bitPattern: UInt32(truncatingIfNeeded: atomicExchange(field, 0)))
+        }
+        return (Int(atomicExchange(&framesCaptured, 0)), Int(atomicExchange(&framesRendered, 0)),
+                takeFloat(&energyBits), Int(atomicExchange(&energyCount, 0)), takeFloat(&peakBits),
+                Int(atomicExchange(&outFrames, 0)), takeFloat(&outEnergyBits), Int(atomicExchange(&outCount, 0)),
+                takeFloat(&outPeakBits), Int(atomicExchange(&outClipCount, 0)))
+    }
+}
+
+private nonisolated(unsafe) let rtMeter = RealtimeMeter()
+
+// Mono ring for the per-song spectral analysis (fed by the IOProc, drained by the main loop)
 
 /// Downmix one interleaved stereo block to mono and append it to the analysis ring.
-private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels: Int) {
-    guard let analysisRing = rtAnalysisRing, channels > 0 else { return }
+private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels: Int, ring analysisRing: RingBuffer, generation: Int64) {
+    guard atomicLoad(&rtCallbackGeneration) == generation else { return }
+    guard channels > 0 else { return }
     let frames = count / channels
     guard frames > 0 else { return }
-    if rtMonoScratchCapacity < frames {
-        rtMonoScratch?.deallocate()
-        rtMonoScratch = .allocate(capacity: frames)
-        rtMonoScratchCapacity = frames
+    guard frames <= rtMonoScratchCapacity, let mono = rtMonoScratch else {
+        return
     }
-    guard let mono = rtMonoScratch else { return }
     let scale = 1 / Float(channels)
     for frame in 0..<frames {
         var sum: Float = 0
@@ -176,6 +273,7 @@ private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels:
         for channel in 0..<channels { sum += samples[base + channel] }
         mono[frame] = sum * scale
     }
+    guard atomicLoad(&rtCallbackGeneration) == generation else { return }
     analysisRing.write(mono, count: frames)
 }
 
@@ -192,16 +290,24 @@ private func fourCC(_ value: UInt32) -> String {
 /// AVAudioSourceNode render block: pulls interleaved tapped audio from the ring buffer
 /// and spreads it into the node's non-interleaved channel buffers.
 private func sourceRenderBlock(
+    ring: RingBuffer,
+    generation: Int64,
     _: UnsafeMutablePointer<ObjCBool>,
     _: UnsafePointer<AudioTimeStamp>,
     frameCount: AVAudioFrameCount,
     audioBufferList: UnsafeMutablePointer<AudioBufferList>
 ) -> OSStatus {
     let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
+    if atomicLoad(&rtCallbackGeneration) != generation {
+        for buffer in buffers {
+            if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+        }
+        return noErr
+    }
     let frames = Int(frameCount)
     let channels = max(rtChannels, 1)
 
-    guard let ring = rtRing, frames > 0 else {
+    guard frames > 0 else {
         for buffer in buffers {
             if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
         }
@@ -214,13 +320,18 @@ private func sourceRenderBlock(
         rtScratch = .allocate(capacity: needed)
         rtScratchCapacity = needed
     }
-    guard let scratch = rtScratch else { return noErr }
+    guard let scratch = rtScratch, rtScratchCapacity >= needed else {
+        for buffer in buffers {
+            if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+        }
+        return noErr
+    }
 
     let got = ring.read(scratch, count: needed)
     if got < needed {
         scratch.advanced(by: got).initialize(repeating: 0, count: needed - got)
     }
-    rtFramesRendered += frames
+    rtMeter.addRendered(frames: frames)
 
     for (channelIndex, buffer) in buffers.enumerated() {
         guard let out = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
@@ -250,6 +361,7 @@ final class AudioChain {
 
     private(set) var outputName = "—"
     private(set) var outputDeviceID = AudioObjectID(kAudioObjectUnknown)
+    private(set) var outputUID = ""
     private(set) var sampleRate: Double = 48000
     private(set) var channelCount: Int = 2
     private(set) var tapFormatSummary = ""
@@ -286,7 +398,7 @@ final class AudioChain {
     var currentPreampValue: Float { currentPreamp }
     /// Which kind of output device we're on (builtinSpeaker / headphone / other).
     private(set) var outputProfileName = "other"
-    /// Baseline added on top of preset + correction (e.g. Apple「小型扬声器」for built-in speakers).
+    /// Baseline added on top of preset + correction for the detected output profile.
     private var deviceBaselineGains = [Float](repeating: 0, count: EQPreset.bandFrequencies.count)
     var isRamping: Bool { ramp != nil }
 
@@ -295,6 +407,8 @@ final class AudioChain {
     func start() throws {
         guard !isRunning else { return }
 
+        let generation = atomicLoad(&rtCallbackGeneration) + 1
+        atomicStore(&rtCallbackGeneration, generation)
         var didStart = false
         defer { if !didStart { teardown() } }
 
@@ -303,8 +417,9 @@ final class AudioChain {
         outputDeviceID = outputDevice
         outputName = try deviceStringProperty(outputDevice, kAudioDevicePropertyDeviceNameCFString, "device name")
         let outputUID = try deviceStringProperty(outputDevice, kAudioDevicePropertyDeviceUID, "device UID")
-        // Output-device profile → baseline EQ (built-in speakers get Apple「小型扬声器」,
-        // headphones / others stay neutral).
+        self.outputUID = outputUID
+        // Output-device profile → baseline EQ. Built-in speakers stay neutral because
+        // Apple already tunes that hardware. Headphones use the configured headphone curve.
         let profile = OutputDeviceProfile.detect(deviceID: outputDevice, uid: outputUID, name: outputName)
         outputProfileName = profile.rawValue
         deviceBaselineGains = profile.baseline
@@ -403,10 +518,22 @@ final class AudioChain {
         ring = newRing
         rtRing = newRing
         rtChannels = channelCount
-        rtFramesCaptured = 0
-        rtFramesRendered = 0
-        rtEnergySum = 0
-        rtEnergyCount = 0
+
+        // Preallocate callback scratch buffers before the realtime callbacks can run.
+        // The callbacks never need to allocate or grow these buffers in normal operation.
+        let renderScratchCapacity = max(262_144, Int(sampleRate) * channelCount)
+        if rtScratch == nil {
+            rtScratch = .allocate(capacity: renderScratchCapacity)
+            rtScratch?.initialize(repeating: 0, count: renderScratchCapacity)
+            rtScratchCapacity = renderScratchCapacity
+        }
+        let analysisScratchCapacity = max(65_536, Int(sampleRate))
+        if rtMonoScratch == nil {
+            rtMonoScratch = .allocate(capacity: analysisScratchCapacity)
+            rtMonoScratch?.initialize(repeating: 0, count: analysisScratchCapacity)
+            rtMonoScratchCapacity = analysisScratchCapacity
+        }
+        rtMeter.reset()
 
         // 4 s mono ring for the per-song spectral analysis
         let newAnalysisRing = RingBuffer(capacityFrames: Int(sampleRate * 4), channels: 1)
@@ -436,7 +563,13 @@ final class AudioChain {
             throw AudioChainError(message: "could not create AVAudioFormat")
         }
 
-        let source = AVAudioSourceNode(format: format, renderBlock: sourceRenderBlock)
+            // Capture the ring strongly in the render closure. This keeps the old ring alive
+        // until the engine releases its render block during teardown/restart.
+        let sourceRing = newRing
+        let source = AVAudioSourceNode(format: format, renderBlock: { flags, timestamp, frames, buffers in
+            _ = sourceRing
+            return sourceRenderBlock(ring: sourceRing, generation: generation, flags, timestamp, frameCount: frames, audioBufferList: buffers)
+        })
         sourceNode = source
 
         let eq = AVAudioUnitEQ(numberOfBands: bandCount)
@@ -480,19 +613,15 @@ final class AudioChain {
         avEngine.connect(limiter, to: avEngine.mainMixerNode, format: format)
         avEngine.connect(avEngine.mainMixerNode, to: avEngine.outputNode, format: format)
 
-        rtOutEnergySum = 0
-        rtOutCount = 0
-        rtOutPeak = 0
-        rtOutClipCount = 0
-        rtOutFrames = 0
+        rtMeter.reset()
 
         avEngine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             guard let channels = buffer.floatChannelData else { return }
             let channelCount = Int(buffer.format.channelCount)
             let frames = Int(buffer.frameLength)
             var sum: Float = 0
-            var peak = rtOutPeak
-            var clip = rtOutClipCount
+            var peak: Float = 0
+            var clip = 0
             for channel in 0..<channelCount {
                 let samples = channels[channel]
                 for frame in 0..<frames {
@@ -503,19 +632,19 @@ final class AudioChain {
                     if magnitude >= 1.0 { clip += 1 }
                 }
             }
-            rtOutEnergySum += sum
-            rtOutCount += frames * channelCount
-            rtOutPeak = peak
-            rtOutClipCount = clip
-            rtOutFrames += frames
+            rtMeter.addOutput(frames: frames, energy: sum, count: frames * channelCount, peak: peak, clips: clip)
         }
 
         try avEngine.start()
         engine = avEngine
 
         // 7. IOProc on the aggregate device: drain the tapped audio into the ring, write silence back.
+        let ioRing = newRing
+        let ioAnalysisRing = newAnalysisRing
+        let ioGeneration = generation
         let ioBlock: AudioDeviceIOBlock = { _, inputData, _, outputData, _ in
-            guard let ring = rtRing else { return }
+            guard atomicLoad(&rtCallbackGeneration) == ioGeneration else { return }
+            let ring = ioRing
             let inputList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
             let channels = max(rtChannels, 1)
             for index in 0..<inputList.count {
@@ -524,20 +653,16 @@ final class AudioChain {
                 guard count > 0 else { continue }
                 let samples = data.assumingMemoryBound(to: Float.self)
                 ring.write(samples, count: count)
-                if index == 0 { feedAnalysis(samples, count: count, channels: channels) }
+                if index == 0 { feedAnalysis(samples, count: count, channels: channels, ring: ioAnalysisRing, generation: ioGeneration) }
 
                 var sum: Float = 0
-                var peak: Float = rtPeak
+                var peak: Float = 0
                 for i in 0..<count {
                     let value = samples[i]
                     sum += value * value
-                    let magnitude = abs(value)
-                    if magnitude > peak { peak = magnitude }
+                    peak = max(peak, abs(value))
                 }
-                rtEnergySum += sum
-                rtEnergyCount += count
-                rtPeak = peak
-                rtFramesCaptured += count / channels
+                rtMeter.addInput(frames: count / channels, energy: sum, count: count, peak: peak)
             }
             let outputList = UnsafeMutableAudioBufferListPointer(outputData)
             for index in 0..<outputList.count {
@@ -564,6 +689,10 @@ final class AudioChain {
     }
 
     func stop() {
+        // Invalidate callbacks before teardown. A late IOProc/render callback can then
+        // return without touching rings or scratch buffers from the old generation.
+        let nextGeneration = atomicLoad(&rtCallbackGeneration) + 1
+        atomicStore(&rtCallbackGeneration, nextGeneration)
         fadeOut(seconds: 0.06)
         teardown()
         isRunning = false
@@ -605,6 +734,8 @@ final class AudioChain {
         rtRing = nil
         analysisRing = nil
         rtAnalysisRing = nil
+        // Keep preallocated callback scratch alive across restart. A late render callback
+        // must never observe a freed scratch pointer. The process exits with these buffers.
 
         if aggregateID != kAudioObjectUnknown {
             AudioHardwareDestroyAggregateDevice(aggregateID)
@@ -698,6 +829,12 @@ final class AudioChain {
 
     // MARK: Per-song analysis feed
 
+    /// Drops captured analysis audio at a song or lifecycle boundary.
+    /// This runs on the control thread. The ring itself remains lock-free for callbacks.
+    func clearAnalysis() {
+        analysisRing?.clear()
+    }
+
     /// Drains the mono analysis ring — everything captured since the last call (up to 4 s).
     func takeAnalysisAudio() -> [Float] {
         guard let ring = analysisRing else { return [] }
@@ -705,7 +842,9 @@ final class AudioChain {
         var buffer = [Float](repeating: 0, count: maxFrames)
         let got = buffer.withUnsafeMutableBufferPointer { pointer -> Int in
             guard let base = pointer.baseAddress else { return 0 }
-            return ring.read(base, count: maxFrames)
+            // Draining a bounded analysis queue is not a realtime underrun. Only the
+            // audio render consumer should contribute to the input underrun counter.
+            return ring.read(base, count: maxFrames, recordUnderrun: false)
         }
         return Array(buffer[0..<got])
     }
@@ -718,6 +857,22 @@ final class AudioChain {
         guard isRunning else { return false }
         guard let current = try? defaultOutputDeviceID() else { return false }
         if current != outputDeviceID { return true }
+
+        // Built-in speakers and the 3.5 mm jack can share one AudioObjectID while
+        // changing data source. Re-read UID, name and profile so the baseline and
+        // menu label cannot remain stale after that switch.
+        let currentUID: String
+        let currentName: String
+        do {
+            currentUID = try deviceStringProperty(current, kAudioDevicePropertyDeviceUID, "device UID")
+            currentName = try deviceStringProperty(current, kAudioDevicePropertyDeviceNameCFString, "device name")
+        } catch {
+            return true
+        }
+        if currentUID != outputUID { return true }
+        let currentProfile = OutputDeviceProfile.detect(deviceID: current, uid: currentUID, name: currentName)
+        if currentProfile.rawValue != outputProfileName { return true }
+
         if let rate = Self.nominalSampleRate(of: current), rate > 0, abs(rate - sampleRate) > 1 { return true }
         return false
     }
@@ -760,30 +915,26 @@ final class AudioChain {
         let outRMSDBFS: Float
         let outPeakDBFS: Float
         let clipCount: Int
+        let underrunCount: Int
+        let overflowCount: Int
+        let analysisOverflowCount: Int
     }
 
     func takeMeter() -> Meter {
-        let frames = rtFramesCaptured
-        let rendered = rtFramesRendered
-        let energy = rtEnergySum
-        let count = rtEnergyCount
-        let peak = rtPeak
-        rtFramesCaptured = 0
-        rtFramesRendered = 0
-        rtEnergySum = 0
-        rtEnergyCount = 0
-        rtPeak = 0
-
-        let outFrames = rtOutFrames
-        let outEnergy = rtOutEnergySum
-        let outCount = rtOutCount
-        let outPeak = rtOutPeak
-        let clip = rtOutClipCount
-        rtOutFrames = 0
-        rtOutEnergySum = 0
-        rtOutCount = 0
-        rtOutPeak = 0
-        rtOutClipCount = 0
+        let snapshot = rtMeter.take()
+        let frames = snapshot.frames
+        let rendered = snapshot.rendered
+        let energy = snapshot.energy
+        let count = snapshot.count
+        let peak = snapshot.peak
+        let outFrames = snapshot.outFrames
+        let outEnergy = snapshot.outEnergy
+        let outCount = snapshot.outCount
+        let outPeak = snapshot.outPeak
+        let clip = snapshot.clips
+        let inputUnderruns = ring?.takeUnderrunCount() ?? 0
+        let inputOverflows = ring?.takeOverflowCount() ?? 0
+        let analysisOverflows = analysisRing?.takeOverflowCount() ?? 0
 
         let rms: Float = count > 0 ? sqrt(energy / Float(count)) : 0
         let rmsDB: Float = rms > 1e-7 ? 20 * log10(rms) : -120
@@ -793,7 +944,9 @@ final class AudioChain {
         let outPeakDB: Float = outPeak > 1e-7 ? 20 * log10(outPeak) : -120
         return Meter(
             frames: frames, renderedFrames: rendered, rmsDBFS: rmsDB, peakDBFS: peakDB,
-            outFrames: outFrames, outRMSDBFS: outRMSDB, outPeakDBFS: outPeakDB, clipCount: clip
+            outFrames: outFrames, outRMSDBFS: outRMSDB, outPeakDBFS: outPeakDB, clipCount: clip,
+            underrunCount: inputUnderruns, overflowCount: inputOverflows,
+            analysisOverflowCount: analysisOverflows
         )
     }
 }

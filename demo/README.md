@@ -103,8 +103,9 @@ AVAudioSourceNode → AVAudioUnitEQ（10 段参量，31.5 Hz–16 kHz）
   10 个 band 误差应 ≤ 0.3 dB；另外把 10 个音一起送进去看合并后 peak < 1.0。
   （10 段 1-octave 滤波器互相重叠，所以不能拿「全链在 f_i 的响应」直接比单段 gain —— 逐段单独测。）
 - **输出侧 meter**：`limiter → mainMixerNode → outputNode`，在 mainMixerNode 上 installTap，
-  每秒记：`捕获 / 渲染 / 输出 kfr/s`、`in RMS/峰`、`out RMS/峰`、`clip`（|x| ≥ 1.0 的样本数）。
-  验收：捕获 ≈ 渲染 ≈ 输出 ≈ 48 kfr/s；clip 0。
+  每秒记：`捕获 / 渲染 / 输出 kfr/s`、`in RMS/峰`、`out RMS/峰`、`clip`（|x| ≥ 1.0 的样本数），
+  以及 RingBuffer 的 `underrun / overflow` 计数。验收：捕获 ≈ 渲染 ≈ 输出 ≈ 48 kfr/s；clip、underrun、overflow 均为 0。
+- **`--selftest-ring`**：验证 RingBuffer 跨环绕读写、满载丢弃和欠载计数，不启动音频设备。
 - **preset delta v2（Apple 数据）**：`Presets.all` 的 10 段 gains 来自 **Apple Music 内置 EQ 预设**
   （AppleScript 可读：`EQ preset` 的 band 1…10 = 32/64/125/250/500/1k/2k/4k/8k/16k，和我们同一套频点）。
   映射：流行乐→pop、摇滚乐→rock、电子乐→edm、嘻哈音乐→hiphop、爵士乐→jazz、古典→classical、
@@ -262,7 +263,7 @@ CLI 选项：
   新 preset dance/acoustic/piano/latin/speech（同 Apple 数据口径）+ genre 映射调整（舞曲→dance、原声→acoustic…）。
 - **第 12 轮（手动 EQ 持久化 + preamp + 设备基线）**：`settings.json` 加 `manualGains/manualPreamp`（selftest-settings 往返 OK）；
   重启 `↺ restored 手动 EQ from settings … preamp -3.0` → `preset: manual | band1 gain: +5.0` ✓（修了 manual×baseline 叠加 → 曾变 +8.0）；
-  前级滑杆 + preamp −3 生效 ✓；`[builtinSpeaker]` profile → pop band1 = −2.2+3.0+corr ✓。
+  前级滑杆 + preamp −3 生效 ✓；当前 `[builtinSpeaker]` profile 不叠加额外 baseline，避免与 preset+corr 过度叠加。
 - **第 13 轮（0.3 打包）**：菜单加「输出：<label>」；headphone baseline = VLC「headphones」插值
   `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`；Info.plist 0.3 / build 3；重编重启 ✓。
 - **第 14 轮（钢琴曲没自动切 piano）**：Music 把钢琴曲的 genre 记成 `Instrumental` → `forGenre` 不命中。
@@ -304,7 +305,7 @@ CLI 选项：
 
 - **muted tap 是全局静音**：`muteBehavior = .muted` 的 tap 活着期间，别的 app 声音全被掐掉。
   失败路径必须销毁 tap（`teardown()` 里无条件 `AudioHardwareDestroyProcessTap`，放最后）。
-- 一次只能跑一个 EqDemo 实例（两个 muted tap 会互相抓对方输出）。`pkill -x EqDemo` 现在能优雅退。
+- 一次只能跑一个 EqDemo 实例。程序通过 `~/Library/Application Support/EqDemo/EqDemo.lock` 主动拒绝第二个实例，避免两个 muted tap 互相抓对方输出。`pkill -x EqDemo` 现在能优雅退。
 - `AudioHardwareDestroyAggregateDevice` 之后偶发还能在系统设置里看到设备 / 又能被选中——用 `OutputSwitch clean` 清掉。
 - MusicBrainz 搜索端点会 503 search-shed（中文查询尤其），所以：失败不当缓存、重试一次、回退 iTunes。
 - iTunes Search 对中文歌名经常找不到原曲（前 25 条里没人名能对上的），只能算兜底。

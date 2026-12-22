@@ -11,7 +11,7 @@
 - **知道现在放什么**：MediaRemote per-client 桥（在 `/usr/bin/perl` 里 DynaLoader 加载 `np_bridge.dylib`）——Music / Spotify / 浏览器 / QuickTime / 播客…… 谁在放就认谁；Music 用 AppleScript 补 genre。AppleScript 兜底。
 - **流派 → preset**：14 个 preset（平直/流行/摇滚/电子/嘻哈/爵士/古典/节奏布鲁斯/人声 + 舞曲/原声/钢琴/拉丁/诵读），delta 来自 **Apple Music 内置 EQ 预设**（去均值 + clamp ±3 dB）。MusicBrainz → iTunes → 中文 genre 本地映射兜底。
 - **手动 EQ 窗口**：菜单「手动 EQ…」→ 10 段滑杆 ±12 dB + 前级（−12…+6）+ 全部归零；拖动即切 `manual`（绝对增益，关 autoFollow / analysis，不叠 baseline）；曲线存 `settings.json`（重启恢复）。
-- **输出设备基线**：内置扬声器 → Apple「小型扬声器」baseline（±3 dB）；耳机（3.5 hdpn / 蓝牙）/ 其它 → 0；设备一变自动重判。
+- **输出设备基线**：内置扬声器保持全 0（Apple 已经做过设备调音）；耳机（3.5 hdpn / 蓝牙）使用 VLC headphones 插值；其它设备保持全 0；设备 UID、profile 或采样率变化会触发重建。
 - **有效增益** = clamp(手动 Preset + 按歌修正 corr + 设备基线, ±12)；manual 模式只取 manual 值。
 - **按这首歌修**：Welch 频谱 vs 实测目标曲线 → EMA + 死区 → ±2.5 dB 修正（`corr`）。
 - **记忆**：手动选 preset 会记住「这首歌」（`overrides.json`，也有「这位歌手」级）。
@@ -30,7 +30,7 @@
 | 设备切换 | 聚合设备 + 用户手动切换 6/6 全对；eqMac 设备切换后 in RMS −21.5/−22.4/−22.6（正常） |
 | MediaRemote 桥 | ~18 ms / 次；Music ✓、QuickTime ✓ |
 | 手动 EQ | `--eq-window-test`：`手动 EQ → +5.0 … \| preamp −3.0` → `preset: manual \| band1 gain +5.0`；重启 `↺ restored …` ✓ |
-| 设备基线 | summary 带 `[builtinSpeaker]` → pop band1 = −2.2 + 3.0 + corr ✓ |
+| 设备基线 | 当前内置扬声器 baseline = 0，耳机使用 VLC headphones 插值；profile 变化会触发重建 |
 | settings | `manualGains/manualPreamp` 往返 OK（selftest-settings） |
 | 自检 | analyzer / overrides / settings / response / click 全 OK |
 

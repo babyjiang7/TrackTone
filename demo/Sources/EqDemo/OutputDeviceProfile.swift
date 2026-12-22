@@ -3,9 +3,9 @@ import Foundation
 
 /// Which kind of output device is playing → decides the baseline EQ.
 ///
-/// - `builtinSpeaker`: MacBook built-in speakers → Apple Music「小型扬声器」preset as baseline
-///   (mean removed, clamped ±3 dB — same rule as the genre presets).
-/// - `headphone`: 3.5 mm jack (data source `hdpn`) or Bluetooth → neutral.
+/// - `builtinSpeaker`: MacBook built-in speakers → neutral. Apple already tunes these speakers,
+///   and stacking another baseline with preset plus song correction sounded too aggressive.
+/// - `headphone`: 3.5 mm jack (data source `hdpn`) or Bluetooth → VLC headphone baseline.
 /// - `other`: everything else (USB, HDMI, virtual devices) → neutral.
 enum OutputDeviceProfile: String {
     case builtinSpeaker
