@@ -275,10 +275,10 @@ if options.selftestSettings {
         .appendingPathComponent("eqdemo-settings-selftest-\(getpid()).json")
     defer { try? FileManager.default.removeItem(at: tmp) }
     let store = SettingsStore(fileURL: tmp)
-    let defaultsOK = store.settings.autoFollow == true && store.settings.analysisOn == true && store.settings.manualGains == nil
-    store.update(SettingsStore.Settings(autoFollow: false, analysisOn: true))
+    let defaultsOK = store.settings.autoFollow == false && store.settings.analysisOn == false && store.settings.manualGains == nil
+    store.update(SettingsStore.Settings(autoFollow: true, analysisOn: true))
     let reloaded = SettingsStore(fileURL: tmp)
-    let reloadedOK = reloaded.settings.autoFollow == false && reloaded.settings.analysisOn == true && reloaded.settings.manualGains == nil
+    let reloadedOK = reloaded.settings.autoFollow == true && reloaded.settings.analysisOn == true && reloaded.settings.manualGains == nil
     // manual EQ curve + preamp round trip
     let manual: [Float] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     store.update(SettingsStore.Settings(autoFollow: false, analysisOn: false, manualGains: manual, manualPreamp: -3))

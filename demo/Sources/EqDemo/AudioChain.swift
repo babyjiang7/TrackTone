@@ -211,6 +211,7 @@ private nonisolated(unsafe) var rtScratchCapacity = 0
 private nonisolated(unsafe) var rtMonoScratch: UnsafeMutablePointer<Float>?
 private nonisolated(unsafe) var rtMonoScratchCapacity = 0
 private nonisolated(unsafe) let rtCallbackGeneration = AtomicInt64Box()
+private nonisolated(unsafe) let rtAnalysisCaptureEnabled = AtomicInt64Box(1)
 
 /// Meter writes use CAS on the bit representation of Float values. take() exchanges
 /// each field with zero, giving the main thread a complete interval snapshot without
@@ -283,6 +284,7 @@ private nonisolated(unsafe) let rtMeter = RealtimeMeter()
 
 /// Downmix one interleaved stereo block to mono and append it to the analysis ring.
 private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels: Int, ring analysisRing: RingBuffer, generation: Int64) {
+    guard atomicLoad(rtAnalysisCaptureEnabled) != 0 else { return }
     guard atomicLoad(rtCallbackGeneration) == generation else { return }
     guard channels > 0 else { return }
     let frames = count / channels
@@ -852,6 +854,13 @@ final class AudioChain {
     }
 
     // MARK: Per-song analysis feed
+
+    /// Enables or disables analysis capture on the realtime IO callback.
+    /// Disabling it also drops queued analysis samples on the control thread.
+    func setAnalysisCaptureEnabled(_ enabled: Bool) {
+        atomicStore(rtAnalysisCaptureEnabled, enabled ? 1 : 0)
+        if !enabled { analysisRing?.clear() }
+    }
 
     /// Drops captured analysis audio at a song or lifecycle boundary.
     /// This runs on the control thread. The ring itself remains lock-free for callbacks.

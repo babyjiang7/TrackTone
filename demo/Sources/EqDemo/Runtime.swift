@@ -211,6 +211,7 @@ final class Runtime {
 
     func start() throws {
         try chain.start()
+        chain.setAnalysisCaptureEnabled(analysisOn)
         log("chain: \(chain.summary)")
         log(chain.tapFormatSummary)
         log("tap excludes own process object: \(chain.ownProcessObjectID) \(chain.ownProcessObjectID == kAudioObjectUnknown ? "(UNKNOWN — our own output would be re-tapped!)" : "(ok)")")
@@ -239,6 +240,7 @@ final class Runtime {
     func stop() {
         persistSettings()   // make sure the last throttled manual-EQ change is on disk
         invalidateLookup()
+        chain.setAnalysisCaptureEnabled(false)
         chain.clearAnalysis()
         chain.stop()
         onUpdate?()
@@ -320,6 +322,7 @@ final class Runtime {
 
     func setAnalysisOn(_ on: Bool) {
         analysisOn = on
+        chain.setAnalysisCaptureEnabled(on)
         chain.clearAnalysis()
         lastSpectral = nil
         smoothedCorrection = nil

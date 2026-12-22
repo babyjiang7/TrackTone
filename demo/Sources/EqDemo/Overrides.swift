@@ -109,8 +109,10 @@ final class OverrideStore {
 /// Persisted menu-bar toggles and manual EQ curve.
 final class SettingsStore {
     struct Settings: Codable {
-        var autoFollow: Bool = true
-        var analysisOn: Bool = true
+        // Safe defaults keep the built-in speakers close to their tuned system output.
+        // Users can enable automatic follow and spectral correction from the menu.
+        var autoFollow: Bool = false
+        var analysisOn: Bool = false
         var manualGains: [Float]? = nil
         var manualPreamp: Float? = nil
     }
