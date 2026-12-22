@@ -381,7 +381,7 @@ final class Runtime {
                         let (preset, matched) = Presets.forGenre(info.genre, title: info.title)
                         chain.setPreset(preset, rampSeconds: options.rampSeconds)
                         let genreText = info.genre.map { "genre: \($0)" } ?? "genre: –"
-                        let note = matched ? "" : "  (genre 未命中 → 默认 pop)"
+                        let note = matched ? "" : "  (genre 未命中 → 默认 flat)"
                         log("♪ \(info.display)  [\(info.source), \(genreText)]  → preset \"\(preset.name)\"  (ramp \(Int(options.rampSeconds * 1000)) ms)\(note)")
                         if !matched, lookupOn {
                             let artist = info.artist
@@ -422,7 +422,7 @@ final class Runtime {
             }
             let mapped = Presets.forGenre(result.genre)
             chain.setPreset(mapped.preset, rampSeconds: options.rampSeconds)
-            let matched = mapped.matched ? "" : "  (未命中 → 默认 pop)"
+            let matched = mapped.matched ? "" : "  (未命中 → 默认 flat)"
             lookupStatus = "\(result.genre) [\(result.provider)]"
             log("⇢ genre lookup: \(result.provider) → \"\(result.genre)\" (\(result.detail)) → preset \"\(mapped.preset.name)\"\(matched)")
             onUpdate?()

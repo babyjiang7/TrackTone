@@ -241,6 +241,8 @@ func runGenreMapSelfTest() {
     check("Pop", "夏日纯音乐", "acoustic")
     check("Soundtrack", "", "classical")
     check("原声带", "", "classical")
+    check(nil, "", "flat")
+    check("Xyzzy", "", "flat")
     print(ok ? "selftest-genre-map OK" : "selftest-genre-map FAIL")
     exit(ok ? 0 : 1)
 }

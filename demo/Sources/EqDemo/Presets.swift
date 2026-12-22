@@ -81,7 +81,8 @@ enum Presets {
     }
 
     /// Coarse genre → preset mapping (demo-grade).
-    /// `matched == false` means nothing in the genre string hit and we fell back to "pop".
+    /// `matched == false` means nothing in the genre string hit → fall back to "flat" (平直,
+    /// all-zero gains: don't colour what we can't identify).
     /// `title` is a secondary hint: Music files piano covers under genre "Instrumental",
     /// so "晴天 (钢琴版)" / "... Piano ..." should still land on the piano preset.
     static func forGenre(_ genre: String?, title: String = "") -> (preset: EQPreset, matched: Bool) {
@@ -99,7 +100,7 @@ enum Presets {
             return (all[name]!, true)
         }
         guard let raw = genre?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
-            return (all["pop"]!, false)
+            return (all["flat"]!, false)
         }
         let g = raw.lowercased()
 
@@ -143,6 +144,6 @@ enum Presets {
             return (all["vocal"]!, true)
         }
         if g.contains("pop") { return (all["pop"]!, true) }
-        return (all["pop"]!, false)
+        return (all["flat"]!, false)
     }
 }

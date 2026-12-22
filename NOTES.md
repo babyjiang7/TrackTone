@@ -309,4 +309,7 @@
 - 发现新未命中：`Soundtrack`（Raphael Beau – Dernier vol）→ 默认 pop（待定要不要映射）。
 - 后补（00:16）：`Soundtrack` / `score` / `原声带` / `配乐` → classical；selftest-genre-map 13 条 OK；
   重启 00:16:48（PID 38620）。
+- 00:18 改默认：都不中 → 不再默认 `pop`，改默认 `flat`（平直，全 0，不乱染色）；
+  forGenre 两个默认 return 改 flat，日志文本改「默认 flat」，selftest 加 2 条（nil / Xyzzy → flat）→ 15 条 OK；
+  00:19:35 重启 PID 40587（当前 J-Pop → 命中 pop）。
 
