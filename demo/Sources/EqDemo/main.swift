@@ -5,9 +5,9 @@ import Foundation
 // MARK: - CLI
 
 let helpText = """
-eqdemo — 最小链路：Core Audio process tap (muted) → AVAudioUnitEQ → 输出，按当前歌曲流派切 preset
+TrackTone — 最小链路：Core Audio process tap (muted) → AVAudioUnitEQ → 输出，按当前歌曲流派切 preset
 
-用法: EqDemo [选项]
+用法: TrackTone [选项]
   没有参数启动（或 --menubar）→ 菜单栏 app 模式；带下面选项 → 命令行模式
 
   --seconds N        运行 N 秒后自动退出（默认 0 = 一直跑到 Ctrl-C）
@@ -214,28 +214,37 @@ func runOverridesSelfTest() {
 
 // MARK: - Single-instance guard
 
-private var eqDemoLockFD: Int32 = -1
+private var trackToneLockFDs: [Int32] = []
 
 private func acquireSingleInstanceLock() -> Bool {
-    let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("EqDemo", isDirectory: true)
-    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let path = directory.appendingPathComponent("EqDemo.lock").path
-    let fd = open(path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-    guard fd >= 0 else { return false }
-    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-        close(fd)
-        return false
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let newDirectory = support.appendingPathComponent("TrackTone", isDirectory: true)
+    let legacyDirectory = support.appendingPathComponent("EqDemo", isDirectory: true)
+    try? FileManager.default.createDirectory(at: newDirectory, withIntermediateDirectories: true)
+
+    // Hold both names so an older EqDemo instance and a new TrackTone instance
+    // cannot run together during the migration window.
+    let paths = [
+        newDirectory.appendingPathComponent("TrackTone.lock").path,
+        legacyDirectory.appendingPathComponent("EqDemo.lock").path
+    ]
+    var descriptors: [Int32] = []
+    for path in paths {
+        let fd = open(path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
+        guard fd >= 0, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            if fd >= 0 { close(fd) }
+            descriptors.forEach { flock($0, LOCK_UN); close($0) }
+            return false
+        }
+        descriptors.append(fd)
     }
-    eqDemoLockFD = fd
+    trackToneLockFDs = descriptors
     return true
 }
 
 private func releaseSingleInstanceLock() {
-    guard eqDemoLockFD >= 0 else { return }
-    flock(eqDemoLockFD, LOCK_UN)
-    close(eqDemoLockFD)
-    eqDemoLockFD = -1
+    trackToneLockFDs.forEach { flock($0, LOCK_UN); close($0) }
+    trackToneLockFDs.removeAll()
 }
 
 // MARK: - Main
@@ -345,12 +354,12 @@ if let logPath = options.logPath {
 let menubarMode = options.menubar || arguments.isEmpty || arguments.contains { $0.hasPrefix("-psn_") }
 
 if !acquireSingleInstanceLock() {
-    fputs("EqDemo is already running\n", stderr)
+    fputs("TrackTone is already running\n", stderr)
     exit(2)
 }
 defer { releaseSingleInstanceLock() }
 
-log("eqdemo starting — tap (muted) → AVAudioUnitEQ → output · \(menubarMode ? "menubar" : "cli") mode")
+log("TrackTone starting — tap (muted) → AVAudioUnitEQ → output · \(menubarMode ? "menubar" : "cli") mode")
 
 var stopRequested = false
 
@@ -375,4 +384,4 @@ if menubarMode {
 }
 
 runtime.stop()
-log("stopped — tap destroyed, system audio restored")
+log("TrackTone stopped — tap destroyed, system audio restored")

@@ -9,10 +9,10 @@ BIN_DIR="$(swift build -c release --show-bin-path)"
 clang -fblocks -dynamiclib -framework Foundation -o tools/np_bridge/np_bridge.dylib tools/np_bridge/NPBridge.m
 cp tools/np_bridge/np_bridge.dylib "$BIN_DIR/np_bridge.dylib" 2>/dev/null || true
 
-APP="build/EqDemo.app"
+APP="build/TrackTone.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/EqDemo" "$APP/Contents/MacOS/EqDemo"
+cp "$BIN_DIR/TrackTone" "$APP/Contents/MacOS/TrackTone"
 cp Info.plist "$APP/Contents/Info.plist"
 cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp tools/np_bridge/np_bridge.dylib "$APP/Contents/Resources/np_bridge.dylib"

@@ -1,10 +1,27 @@
 import Foundation
 
+private enum TrackToneSupportPaths {
+    static let appSupport: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+    static let newDirectory = appSupport.appendingPathComponent("TrackTone", isDirectory: true)
+    static let legacyDirectory = appSupport.appendingPathComponent("EqDemo", isDirectory: true)
+
+    static func newURL(fileName: String) -> URL {
+        newDirectory.appendingPathComponent(fileName)
+    }
+
+    static func legacyURL(fileName: String) -> URL {
+        legacyDirectory.appendingPathComponent(fileName)
+    }
+
+    static func migrate(_ data: Data, fileName: String) {
+        try? FileManager.default.createDirectory(at: newDirectory, withIntermediateDirectories: true)
+        try? data.write(to: newURL(fileName: fileName), options: .atomic)
+    }
+}
+
 /// Remembers a preset the user picked for a track (feedback loop): next time that track
 /// plays, auto-follow uses the remembered preset instead of guessing from the genre.
-///
-/// Stored at ~/Library/Application Support/EqDemo/overrides.json:
-///   { "tracks": { "<artist>|<title>": "classical", ... } }
 final class OverrideStore {
     struct Store: Codable {
         var tracks: [String: String] = [:]
@@ -25,16 +42,16 @@ final class OverrideStore {
     private(set) var store = Store()
     private let fileURL: URL
 
-    /// Default location in Application Support.
     convenience init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        self.init(fileURL: support
-            .appendingPathComponent("EqDemo", isDirectory: true)
-            .appendingPathComponent("overrides.json"))
+        let newURL = TrackToneSupportPaths.newURL(fileName: "overrides.json")
+        if !FileManager.default.fileExists(atPath: newURL.path),
+           let data = try? Data(contentsOf: TrackToneSupportPaths.legacyURL(fileName: "overrides.json")),
+           (try? JSONDecoder().decode(Store.self, from: data)) != nil {
+            TrackToneSupportPaths.migrate(data, fileName: "overrides.json")
+        }
+        self.init(fileURL: newURL)
     }
 
-    /// Explicit file (tests).
     init(fileURL: URL) {
         self.fileURL = fileURL
         load()
@@ -58,11 +75,7 @@ final class OverrideStore {
         save()
     }
 
-    // MARK: Artist-level memory ("这位歌手都用 …")
-
-    static func artistKey(_ artist: String) -> String {
-        artist.lowercased()
-    }
+    static func artistKey(_ artist: String) -> String { artist.lowercased() }
 
     func artistPreset(for info: NowPlayingInfo) -> String? {
         store.artists[Self.artistKey(info.artist)]
@@ -93,13 +106,11 @@ final class OverrideStore {
     }
 }
 
-/// Persisted menu-bar toggles (autoFollow / analysisOn) so a restart keeps them.
-/// Stored next to overrides.json: ~/Library/Application Support/EqDemo/settings.json
+/// Persisted menu-bar toggles and manual EQ curve.
 final class SettingsStore {
     struct Settings: Codable {
         var autoFollow: Bool = true
         var analysisOn: Bool = true
-        /// Manual EQ from the slider window (band gains + preamp); nil = not in manual mode.
         var manualGains: [Float]? = nil
         var manualPreamp: Float? = nil
     }
@@ -108,11 +119,12 @@ final class SettingsStore {
     private let fileURL: URL
 
     convenience init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        self.init(fileURL: support
-            .appendingPathComponent("EqDemo", isDirectory: true)
-            .appendingPathComponent("settings.json"))
+        let newURL = TrackToneSupportPaths.newURL(fileName: "settings.json")
+        if !FileManager.default.fileExists(atPath: newURL.path),
+           let data = try? Data(contentsOf: TrackToneSupportPaths.legacyURL(fileName: "settings.json")) {
+            TrackToneSupportPaths.migrate(data, fileName: "settings.json")
+        }
+        self.init(fileURL: newURL)
     }
 
     init(fileURL: URL) {

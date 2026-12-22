@@ -1,4 +1,4 @@
-# 收尾总结 — EqDemo 0.3（2026-12-22，更新至第十三轮）
+# 收尾总结 — TrackTone 0.3（2026-12-22，更新至第十三轮）
 
 > 一句话：**macOS 菜单栏小工具，抓系统音频 → 看清现在放什么歌 → 按流派 preset + 按这首歌的频谱修正 → 过 10 段 EQ 回放。**
 > 代码在 `demo/`，细节见 `NOTES.md`（十三轮记录）和 `demo/README.md`。
@@ -58,20 +58,20 @@
 - Apple 的 preset 值是「口味」不是测量。
 - 私有 API（MediaRemote、`/usr/bin/perl` 加载）可能随 macOS 更新断。
 - 只在本地 ad-hoc 签名；SMAppService 开机自启在 /Applications 更稳。
-- **一次只能跑一个 EqDemo 实例**（两个会互相抓音频 → 电平滚大）。
+- **一次只能跑一个 TrackTone 实例**（两个会互相抓音频 → 电平滚大）。
 - 用 `run_in_background` 起长驻进程别传 timeout（会 10 分钟后被 SIGTERM）。
 
 ## 怎么跑
 
 ```bash
 cd demo && ./build.sh
-./build/EqDemo.app/Contents/MacOS/EqDemo      # 菜单栏模式（或双击 app）
-./build/EqDemo.app/Contents/MacOS/EqDemo --help
+./build/TrackTone.app/Contents/MacOS/TrackTone      # 菜单栏模式（或双击 app）
+./build/TrackTone.app/Contents/MacOS/TrackTone --help
 ```
 
 自检：
 ```bash
-BIN=build/EqDemo.app/Contents/MacOS/EqDemo
+BIN=build/TrackTone.app/Contents/MacOS/TrackTone
 $BIN --selftest-analyzer && $BIN --selftest-overrides && $BIN --selftest-settings \
   && $BIN --selftest-response && $BIN --selftest-click
 ```

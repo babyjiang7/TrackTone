@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "EqDemo",
+    name: "TrackTone",
     platforms: [
         .macOS("14.2")
     ],
@@ -13,7 +13,7 @@ let package = Package(
             publicHeadersPath: "include"
         ),
         .executableTarget(
-            name: "EqDemo",
+            name: "TrackTone",
             dependencies: ["AtomicSupport"],
             path: "Sources/EqDemo"
         ),

@@ -1,6 +1,6 @@
-# Ai Equlizer（EqDemo 0.3）
+# TrackTone（0.3）
 
-一个 macOS 菜单栏小工具的实验 demo：**抓系统音频 → 按当前歌曲分析频谱 → 自动叠加修正 → 回放**。
+一个 macOS 菜单栏音频工具：**抓系统音频 → 按当前歌曲分析频谱 → 自动叠加修正 → 回放**。
 
 - 调研笔记（eqMac / Lyrimuse / EqLume 等开源方案、许可证、可切入空白）：[NOTES.md](NOTES.md)
 - 代码、链路细节、全部命令行选项、自检与实测记录：[demo/README.md](demo/README.md)
@@ -19,9 +19,9 @@
 
 ```bash
 cd demo
-./build.sh                       # swift build -c release → build/EqDemo.app（带图标）
-./build/EqDemo.app/Contents/MacOS/EqDemo        # 菜单栏模式
-./build/EqDemo.app/Contents/MacOS/EqDemo --help  # CLI 选项
+./build.sh                       # swift build -c release → build/TrackTone.app（带图标）
+./build/TrackTone.app/Contents/MacOS/TrackTone        # 菜单栏模式
+./build/TrackTone.app/Contents/MacOS/TrackTone --help  # CLI 选项
 ```
 
 首次运行需要「音频录制」权限；首次读 Music 会弹「自动化」授权。
@@ -58,14 +58,14 @@ demo/               源码、构建脚本、自检工具
   Sources/EqDemo/   主程序
   Sources/OutputSwitch/  设备切换测试工具
   tools/            preset_stats.py、make_icon.swift
-  build/EqDemo.app  产物
+  build/TrackTone.app  产物
 ```
 
 ## 自检（都跑一遍 ≈ 10 秒）
 
 ```bash
 cd demo
-BIN=build/EqDemo.app/Contents/MacOS/EqDemo
+BIN=build/TrackTone.app/Contents/MacOS/TrackTone
 $BIN --selftest-analyzer    # FFT/频段分析器：白噪斜率、1kHz、静音
 $BIN --selftest-overrides   # preset 记忆（歌 / 歌手 / 旧文件兼容）
 $BIN --selftest-settings    # 开关持久化

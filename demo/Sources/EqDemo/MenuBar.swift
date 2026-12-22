@@ -100,7 +100,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "退出 EqDemo", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "退出 TrackTone", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 
