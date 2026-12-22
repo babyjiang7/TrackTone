@@ -1,7 +1,7 @@
-# 收尾总结 — EqDemo 0.2（2026-12-22，更新至第十二轮）
+# 收尾总结 — EqDemo 0.3（2026-12-22，更新至第十三轮）
 
 > 一句话：**macOS 菜单栏小工具，抓系统音频 → 看清现在放什么歌 → 按流派 preset + 按这首歌的频谱修正 → 过 10 段 EQ 回放。**
-> 代码在 `demo/`，细节见 `NOTES.md`（十二轮记录）和 `demo/README.md`。
+> 代码在 `demo/`，细节见 `NOTES.md`（十三轮记录）和 `demo/README.md`。
 
 ---
 
@@ -48,6 +48,7 @@
 10. **多平台 now-playing**（MediaRemote 桥）+ probe 异步化
 11. preset delta 数据源 = **Apple Music 内置 EQ 预设**
 12. **手动 EQ 窗口**（10 滑杆）+ 5 个新 preset（共 14 个）；**手动曲线持久化 + preamp + 输出设备基线**（修 manual×baseline 叠加）
+13. **0.3**：菜单显示「输出：<profile>」；耳机 baseline（VLC headphones 插值）；版本号 0.3 / build 3 重打包
 
 ## 没验 / 已知限制
 

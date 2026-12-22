@@ -1,4 +1,4 @@
-# Ai Equlizer（EqDemo 0.2）
+# Ai Equlizer（EqDemo 0.3）
 
 一个 macOS 菜单栏小工具的实验 demo：**抓系统音频 → 按当前歌曲分析频谱 → 自动叠加修正 → 回放**。
 

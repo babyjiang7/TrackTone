@@ -167,9 +167,13 @@ AVAudioSourceNode → AVAudioUnitEQ（10 段参量，31.5 Hz–16 kHz）
   - `uid == "BuiltInSpeakerDevice"` 时读 `kAudioDevicePropertyDataSource`：`ispk`→内置扬声器，`hdpn`→耳机（苹果硅同一 device id）
   - 蓝牙（`kAudioDevicePropertyTransportType == bluetooth`）→ 耳机；其它 → other
 - baseline：`builtinSpeaker` → Apple「小型扬声器」preset（去均值 + clamp ±3）：
-  `[3.0, 3.0, 2.95, 1.95, 0.7, −0.55, −1.8, −3.0, −3.0, −3.0]`；`headphone` / `other` → 全 0。
+  `[3.0, 3.0, 2.95, 1.95, 0.7, −0.55, −1.8, −3.0, −3.0, −3.0]`；
+  `headphone` → VLC「headphones」10 段预设（log-f 插值到 ISO 频点 → 去均值 → clamp ±3）：
+  `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`；
+  `other` → 全 0。
 - 生效：`AudioChain.effectiveTarget()` = clamp(preset + correction + baseline, ±12)；`summary` 里带 `[builtinSpeaker]`；
   设备切换 → `restart()` 重新 detect。实测：pop band1 = −2.2 + 3.0 + corr。
+- 菜单里有一行不可点的 `输出：<中文 label>`（内置扬声器 / 耳机 / 其它设备），来自 `chain.outputProfileName`。
 
 ## OutputSwitch（设备切换测试工具）
 
@@ -257,6 +261,8 @@ CLI 选项：
 - **第 12 轮（手动 EQ 持久化 + preamp + 设备基线）**：`settings.json` 加 `manualGains/manualPreamp`（selftest-settings 往返 OK）；
   重启 `↺ restored 手动 EQ from settings … preamp -3.0` → `preset: manual | band1 gain: +5.0` ✓（修了 manual×baseline 叠加 → 曾变 +8.0）；
   前级滑杆 + preamp −3 生效 ✓；`[builtinSpeaker]` profile → pop band1 = −2.2+3.0+corr ✓。
+- **第 13 轮（0.3 打包）**：菜单加「输出：<label>」；headphone baseline = VLC「headphones」插值
+  `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`；Info.plist 0.3 / build 3；重编重启 ✓。
 - **未验证**：听感（好不好听）—— 已降级为最后的 sanity check，不再是验收标准。
 
 ## 文件

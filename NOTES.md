@@ -281,3 +281,11 @@
 - 根 `.gitignore`（.DS_Store、.alma-snapshots/、demo/tools/np_bridge/*.dylib；demo/.gitignore 已有 .build/ build/）。
 - `git init -b main` → 第一次 commit `4953786`（31 files，4738 insertions）。未推远端。
 
+### 第十三轮（23:57–00:00）：3 个小功能 + 0.3
+
+- 菜单加不可点的「输出：<中文 label>」行（`OutputDeviceProfile.label`）。
+- 耳机 baseline：VLC「headphones」10 段预设（60,170,…,16k = 4.8,11.2,5.6,−3.2,−2.4,1.6,4.8,9.6,12.8,14.4）
+  → log-f 插值到 ISO → 去均值 → clamp ±3 → `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`（other 仍 0）。
+- 版本 0.3（Info.plist CFBundleShortVersionString 0.3 / CFBundleVersion 3）；README/SUMMARY 版本号同步。
+- 重编 + selftest-settings/overrides OK；23:59:05 重启实例 PID 23350。
+

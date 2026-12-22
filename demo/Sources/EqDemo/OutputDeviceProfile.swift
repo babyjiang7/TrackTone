@@ -26,7 +26,11 @@ enum OutputDeviceProfile: String {
             // Apple Music「小型扬声器」= [5.5, 4.25, 3.5, 2.5, 1.25, 0, -1.25, -2.5, -3.5, -4.25]
             // → subtract mean (0.55) → clamp ±3 dB.
             return [3.0, 3.0, 2.95, 1.95, 0.7, -0.55, -1.8, -3.0, -3.0, -3.0]
-        case .headphone, .other:
+        case .headphone:
+            // VLC「headphones」10 段预设 (60,170,310,600,1k,3k,6k,12k,14k,16k = 4.8,11.2,5.6,-3.2,-2.4,1.6,4.8,9.6,12.8,14.4)
+            // → log-f interpolated to our ISO bands → subtract mean → clamp ±3 dB.
+            return [0.0, 0.3, 3.0, 2.8, -3.0, -3.0, -3.0, -1.9, 2.0, 3.0]
+        case .other:
             return [Float](repeating: 0, count: EQPreset.bandFrequencies.count)
         }
     }

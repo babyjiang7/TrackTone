@@ -10,6 +10,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var tickTimer: Timer?
     private var headerItem: NSMenuItem?
+    private var deviceItem: NSMenuItem?
     private var autoItem: NSMenuItem?
     private var analysisItem: NSMenuItem?
     private var processItem: NSMenuItem?
@@ -36,6 +37,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         header.isEnabled = false
         menu.addItem(header)
         headerItem = header
+
+        let device = NSMenuItem(title: "输出：—", action: nil, keyEquivalent: "")
+        device.isEnabled = false
+        menu.addItem(device)
+        deviceItem = device
 
         menu.addItem(.separator())
 
@@ -211,6 +217,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         } else {
             headerItem?.title = "♪ —"
         }
+
+        let profileLabel = OutputDeviceProfile(rawValue: chain.outputProfileName)?.label ?? chain.outputProfileName
+        deviceItem?.title = "输出：\(profileLabel)"
 
         if let remembered = runtime.currentOverrideName {
             forgetItem?.isEnabled = true
