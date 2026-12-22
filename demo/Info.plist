@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>EqDemo</string>
+	<key>CFBundleExecutable</key>
+	<string>EqDemo</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.eqdemo.EqDemo</string>
+	<key>CFBundleName</key>
+	<string>EqDemo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>EqDemo 需要「音频录制」权限来抓取系统音频、做 demo EQ 处理，然后直接回放到输出设备。音频不写入磁盘、不发往任何地方。</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>EqDemo 通过 AppleScript 读取 Apple Music / Spotify 当前播放的歌曲与流派，用来选择 EQ preset。</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
