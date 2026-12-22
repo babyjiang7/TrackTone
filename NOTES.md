@@ -289,3 +289,12 @@
 - 版本 0.3（Info.plist CFBundleShortVersionString 0.3 / CFBundleVersion 3）；README/SUMMARY 版本号同步。
 - 重编 + selftest-settings/overrides OK；23:59:05 重启实例 PID 23350。
 
+### 第十四轮（00:05–00:08）：钢琴曲没自动切 piano
+
+- 用户反馈「放钢琴没自动切换」。日志：`♪ 纪钧瀚 – 晴天 (钢琴版) [Music, genre: Instrumental] → preset "pop" (genre 未命中 → 默认 pop)`；
+  `⇢ genre lookup: no result (MusicBrainz + iTunes)`；00:02:32 用户手动点了 piano（记忆已写 overrides）。
+- 根因：Music 的 genre 是 "Instrumental"，不是「钢琴」→ forGenre 不命中。
+- 修：`Presets.forGenre(_ genre:, title:)` 先看标题（含 钢琴 / piano → piano），再看 genre；
+  Runtime 传 `title: info.title`；新增 `--selftest-genre-map`（7 条）→ OK。
+- 重编重启 00:07:32（PID 30675）；当前歌因有手动记忆显示 `来自记忆 → piano`。
+

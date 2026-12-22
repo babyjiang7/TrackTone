@@ -22,6 +22,7 @@ struct Options {
     var selftestSettings = false
     var selftestResponse = false
     var selftestClick = false
+    var selftestGenreMap = false
     var lookupArtist: String? = nil
     var lookupTitle: String? = nil
     var menubar = false
@@ -377,7 +378,7 @@ final class Runtime {
                         chain.setPreset(preset, rampSeconds: options.rampSeconds)
                         log("♪ \(info.display)  → preset \"\(preset.name)\"（来自歌手记忆）")
                     } else {
-                        let (preset, matched) = Presets.forGenre(info.genre)
+                        let (preset, matched) = Presets.forGenre(info.genre, title: info.title)
                         chain.setPreset(preset, rampSeconds: options.rampSeconds)
                         let genreText = info.genre.map { "genre: \($0)" } ?? "genre: –"
                         let note = matched ? "" : "  (genre 未命中 → 默认 pop)"

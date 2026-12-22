@@ -218,6 +218,7 @@ CLI 选项：
 | `--selftest-settings` | 只跑开关持久化（settings）自检 |
 | `--selftest-response` | 离线测真实 EQ 链频响 + 响度（AVAudioEngine manual rendering） |
 | `--selftest-click` | 离线测 preset 硬切 vs ramp 的样本跳变（爆音） |
+| `--selftest-genre-map` | genre/标题 → preset 映射自检 |
 | `--log PATH` | 日志同时写文件 |
 
 ## 已验证（2026-12-22，macOS 27.3 / arm64）
@@ -263,6 +264,9 @@ CLI 选项：
   前级滑杆 + preamp −3 生效 ✓；`[builtinSpeaker]` profile → pop band1 = −2.2+3.0+corr ✓。
 - **第 13 轮（0.3 打包）**：菜单加「输出：<label>」；headphone baseline = VLC「headphones」插值
   `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`；Info.plist 0.3 / build 3；重编重启 ✓。
+- **第 14 轮（钢琴曲没自动切 piano）**：Music 把钢琴曲的 genre 记成 `Instrumental` → `forGenre` 不命中。
+  修：`forGenre(genre, title:)` 先看标题（含「钢琴」/「piano」→ piano）再看 genre；
+  `--selftest-genre-map` 加 7 条断言 → OK（`Instrumental` + `晴天 (钢琴版)` → piano）。
 - **未验证**：听感（好不好听）—— 已降级为最后的 sanity check，不再是验收标准。
 
 ## 文件

@@ -30,6 +30,7 @@ eqdemo — 最小链路：Core Audio process tap (muted) → AVAudioUnitEQ → �
   --selftest-settings  只跑开关持久化（settings）自检，然后退出
   --selftest-response  离线测真实 EQ 链频响 + 响度（AVAudioEngine manual rendering），然后退出
   --selftest-click     离线测 preset 硬切 vs ramp 的样本跳变（爆音），然后退出
+  --selftest-genre-map genre/标题 → preset 映射自检，然后退出
   --log PATH         把日志同时写到文件
   -h, --help         显示帮助
 """
@@ -86,6 +87,8 @@ func parseOptions(_ arguments: [String]) -> Options {
             options.selftestResponse = true
         case "--selftest-click":
             options.selftestClick = true
+        case "--selftest-genre-map":
+            options.selftestGenreMap = true
         case "--lookup":
             index += 1
             if index < arguments.count { options.lookupArtist = arguments[index] }
@@ -211,6 +214,29 @@ if options.selftestResponse {
 
 if options.selftestClick {
     exit(ClickSelfTest.run() ? 0 : 1)
+}
+
+if options.selftestGenreMap {
+    runGenreMapSelfTest()
+}
+
+func runGenreMapSelfTest() {
+    var ok = true
+    func check(_ genre: String?, _ title: String, _ expect: String) {
+        let (preset, _) = Presets.forGenre(genre, title: title)
+        let pass = preset.name == expect
+        ok = ok && pass
+        print("  genre=\(genre ?? "nil") title=\"\(title)\" → \(preset.name)\(pass ? " OK" : " (expected \(expect))")")
+    }
+    check("Instrumental", "晴天 (钢琴版)", "piano")
+    check("Instrumental", "something", "pop")
+    check("Pop", "", "pop")
+    check("Mandopop", "", "pop")
+    check("摇滚", "", "rock")
+    check("Classical", "", "classical")
+    check("钢琴曲", "", "piano")
+    print(ok ? "selftest-genre-map OK" : "selftest-genre-map FAIL")
+    exit(ok ? 0 : 1)
 }
 
 if let artist = options.lookupArtist, let title = options.lookupTitle {
