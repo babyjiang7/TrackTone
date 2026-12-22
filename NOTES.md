@@ -298,3 +298,13 @@
   Runtime 传 `title: info.title`；新增 `--selftest-genre-map`（7 条）→ OK。
 - 重编重启 00:07:32（PID 30675）；当前歌因有手动记忆显示 `来自记忆 → piano`。
 
+### 第十五轮（00:12–00:15）：规则补厚（不用 LLM）
+
+- 用户问「自动跟随能不能用本地 AI decision 模型」→ 评估：本机 FoundationModels deviceNotEligible；
+  LM Studio 装了但没模型权重（8KB 空壳）；结论：不上 LLM，先补规则。
+- `forGenre` 标题关键词表：钢琴/piano→piano、吉他/guitar/unplugged→acoustic、
+  小提琴/violin/大提琴/cello→classical、remix/混音→edm、纯音乐/器乐→acoustic（标题优先于 genre）。
+- genre 映射加：`instrumental` → acoustic（英文）、中文 纯音乐/器乐 → acoustic。
+- `--selftest-genre-map` 扩到 11 条 → OK；重编重启 00:14:18（PID 36359）。
+- 发现新未命中：`Soundtrack`（Raphael Beau – Dernier vol）→ 默认 pop（待定要不要映射）。
+

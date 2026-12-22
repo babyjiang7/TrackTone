@@ -267,6 +267,8 @@ CLI 选项：
 - **第 14 轮（钢琴曲没自动切 piano）**：Music 把钢琴曲的 genre 记成 `Instrumental` → `forGenre` 不命中。
   修：`forGenre(genre, title:)` 先看标题（含「钢琴」/「piano」→ piano）再看 genre；
   `--selftest-genre-map` 加 7 条断言 → OK（`Instrumental` + `晴天 (钢琴版)` → piano）。
+- **第 15 轮（规则补厚）**：标题关键词表 钢琴/吉他/unplugged/小提琴/remix/纯音乐 → 对应 preset；
+  `instrumental` → acoustic；`--selftest-genre-map` 11 条 OK。
 - **未验证**：听感（好不好听）—— 已降级为最后的 sanity check，不再是验收标准。
 
 ## 文件

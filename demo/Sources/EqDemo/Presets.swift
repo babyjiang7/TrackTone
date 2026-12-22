@@ -86,7 +86,18 @@ enum Presets {
     /// so "晴天 (钢琴版)" / "... Piano ..." should still land on the piano preset.
     static func forGenre(_ genre: String?, title: String = "") -> (preset: EQPreset, matched: Bool) {
         let t = title.lowercased()
-        if t.contains("钢琴") || t.contains("piano") { return (all["piano"]!, true) }
+        // Title keywords first: Music files piano / guitar covers under genre "Instrumental",
+        // so read the title too (钢琴版 → piano, 吉他 → acoustic, …).
+        let titleHints: [([String], String)] = [
+            (["钢琴", "piano"], "piano"),
+            (["吉他", "guitar", "unplugged"], "acoustic"),
+            (["小提琴", "violin", "大提琴", "cello"], "classical"),
+            (["remix", "混音"], "edm"),
+            (["纯音乐", "器乐"], "acoustic"),
+        ]
+        for (keys, name) in titleHints where keys.contains(where: { t.contains($0) }) {
+            return (all[name]!, true)
+        }
         guard let raw = genre?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return (all["pop"]!, false)
         }
@@ -105,7 +116,7 @@ enum Presets {
             (["节奏布鲁斯", "灵魂乐"], "rnb"),
             (["人声", "播客", "有声书", "演讲"], "vocal"),
             (["诵读"], "speech"),
-            (["原声"], "acoustic"),
+            (["原声", "纯音乐", "器乐"], "acoustic"),
             (["流行", "国语", "华语", "粤语", "民谣", "乡村"], "pop"),
         ]
         for (keys, name) in chinese where keys.contains(where: { g.contains($0) }) {
@@ -119,6 +130,7 @@ enum Presets {
         if g.contains("electro") || g.contains("edm") || g.contains("house")
             || g.contains("techno") || g.contains("trance") { return (all["edm"]!, true) }
         if g.contains("acoustic") { return (all["acoustic"]!, true) }
+        if g.contains("instrumental") { return (all["acoustic"]!, true) }
         if g.contains("latin") { return (all["latin"]!, true) }
         if g.contains("piano") { return (all["piano"]!, true) }
         if g.contains("speech") || g.contains("spoken") { return (all["speech"]!, true) }

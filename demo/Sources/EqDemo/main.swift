@@ -229,12 +229,16 @@ func runGenreMapSelfTest() {
         print("  genre=\(genre ?? "nil") title=\"\(title)\" → \(preset.name)\(pass ? " OK" : " (expected \(expect))")")
     }
     check("Instrumental", "晴天 (钢琴版)", "piano")
-    check("Instrumental", "something", "pop")
+    check("Instrumental", "something", "acoustic")
     check("Pop", "", "pop")
     check("Mandopop", "", "pop")
     check("摇滚", "", "rock")
     check("Classical", "", "classical")
     check("钢琴曲", "", "piano")
+    check("Pop", "吉他独奏", "acoustic")
+    check("Pop", "小提琴协奏曲", "classical")
+    check("Pop", "某某 (Remix)", "edm")
+    check("Pop", "夏日纯音乐", "acoustic")
     print(ok ? "selftest-genre-map OK" : "selftest-genre-map FAIL")
     exit(ok ? 0 : 1)
 }
