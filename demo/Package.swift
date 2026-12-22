@@ -7,8 +7,14 @@ let package = Package(
         .macOS("14.2")
     ],
     targets: [
+        .target(
+            name: "AtomicSupport",
+            path: "Sources/AtomicSupport",
+            publicHeadersPath: "include"
+        ),
         .executableTarget(
             name: "EqDemo",
+            dependencies: ["AtomicSupport"],
             path: "Sources/EqDemo"
         ),
         .executableTarget(

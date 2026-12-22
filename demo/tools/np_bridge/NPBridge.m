@@ -88,7 +88,7 @@ static void np_bridge_run(void) {
                 });
                 WAIT(semInfo, 1200);
 
-                NSDictionary *info = infoRef ? (__bridge_transfer NSDictionary *)infoRef : nil;
+                NSDictionary *info = infoRef ? (__bridge NSDictionary *)infoRef : nil;
                 NSNumber *rate = info[K("PlaybackRate")];
                 // playing: state 1 = playing (needs rate != 0), 2/3/4 = not playing, else fall back to rate.
                 BOOL playing = NO;
@@ -111,6 +111,7 @@ static void np_bridge_run(void) {
                 if (al) d[@"album"] = al;
                 if (rate) d[@"playbackRate"] = rate;
                 [out addObject:d];
+                if (infoRef) CFRelease(infoRef);
             }
         }
 

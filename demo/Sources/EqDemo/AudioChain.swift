@@ -2,6 +2,7 @@ import AudioToolbox
 import AVFAudio
 import CoreAudio
 import Foundation
+import AtomicSupport
 
 // MARK: - Errors + Core Audio helpers
 
@@ -80,21 +81,42 @@ private func ownProcessAudioObjectID() -> AudioObjectID {
 
 // MARK: - Lock-free SPSC ring buffer (interleaved Float32)
 
-/// Atomic operations used by the realtime data path. OSAtomic is deprecated by Apple,
-/// but remains available on the macOS deployment target and does not allocate or wait.
-@inline(__always) private func atomicLoad(_ value: UnsafeMutablePointer<Int64>) -> Int64 {
-    OSAtomicAdd64Barrier(0, value)
-}
+/// C11 atomics used by the realtime data path. The backing storage is allocated
+/// and destroyed on lifecycle/control threads. The callback only invokes operations
+/// that are wait-free at this layer and performs no allocation or blocking.
+private final class AtomicInt64Box {
+    private let storage: AtomicInt64
 
-@inline(__always) private func atomicStore(_ value: UnsafeMutablePointer<Int64>, _ newValue: Int64) {
-    while !OSAtomicCompareAndSwap64Barrier(atomicLoad(value), newValue, value) {}
-}
-
-@inline(__always) private func atomicExchange(_ value: UnsafeMutablePointer<Int64>, _ newValue: Int64) -> Int64 {
-    while true {
-        let oldValue = atomicLoad(value)
-        if OSAtomicCompareAndSwap64Barrier(oldValue, newValue, value) { return oldValue }
+    init(_ initialValue: Int64 = 0) {
+        guard let storage = atomic_int64_create(initialValue) else {
+            fatalError("unable to allocate atomic storage")
+        }
+        self.storage = storage
     }
+
+    deinit { atomic_int64_destroy(storage) }
+
+    @inline(__always) var pointer: AtomicInt64 { storage }
+}
+
+@inline(__always) private func atomicLoad(_ value: AtomicInt64Box) -> Int64 {
+    atomic_int64_load(value.pointer)
+}
+
+@inline(__always) private func atomicStore(_ value: AtomicInt64Box, _ newValue: Int64) {
+    atomic_int64_store(value.pointer, newValue)
+}
+
+@inline(__always) private func atomicExchange(_ value: AtomicInt64Box, _ newValue: Int64) -> Int64 {
+    atomic_int64_exchange(value.pointer, newValue)
+}
+
+@inline(__always) private func atomicFetchAdd(_ value: AtomicInt64Box, _ delta: Int64) -> Int64 {
+    atomic_int64_fetch_add(value.pointer, delta)
+}
+
+@inline(__always) private func atomicCompareExchange(_ value: AtomicInt64Box, _ expected: inout Int64, _ desired: Int64) -> Bool {
+    atomic_int64_compare_exchange(value.pointer, &expected, desired)
 }
 
 /// Producer = Core Audio IOProc thread, consumer = AVAudioEngine render thread.
@@ -104,10 +126,10 @@ private func ownProcessAudioObjectID() -> AudioObjectID {
 final class RingBuffer {
     private let capacity: Int
     private let storage: UnsafeMutablePointer<Float>
-    private var writeIndex: Int64 = 0
-    private var readIndex: Int64 = 0
-    private var underrunCount: Int64 = 0
-    private var overflowCount: Int64 = 0
+    private let writeIndex = AtomicInt64Box()
+    private let readIndex = AtomicInt64Box()
+    private let underrunCount = AtomicInt64Box()
+    private let overflowCount = AtomicInt64Box()
 
     init(capacityFrames: Int, channels: Int) {
         capacity = max(2, capacityFrames * max(channels, 1) + 1)
@@ -119,11 +141,11 @@ final class RingBuffer {
 
     func write(_ source: UnsafePointer<Float>, count: Int) {
         guard count > 0 else { return }
-        let write = atomicLoad(&writeIndex)
-        let read = atomicLoad(&readIndex)
+        let write = atomicLoad(writeIndex)
+        let read = atomicLoad(readIndex)
         let free = max(0, capacity - 1 - Int(write - read))
         let toWrite = min(count, free)
-        if toWrite < count { OSAtomicAdd64Barrier(Int64(count - toWrite), &overflowCount) }
+        if toWrite < count { _ = atomicFetchAdd(overflowCount, Int64(count - toWrite)) }
         guard toWrite > 0 else { return }
 
         var remaining = toWrite
@@ -137,17 +159,17 @@ final class RingBuffer {
             offset += chunk
             remaining -= chunk
         }
-        atomicStore(&writeIndex, cursor)
+        atomicStore(writeIndex, cursor)
     }
 
     func read(_ destination: UnsafeMutablePointer<Float>, count: Int, recordUnderrun: Bool = true) -> Int {
         guard count > 0 else { return 0 }
-        let read = atomicLoad(&readIndex)
-        let write = atomicLoad(&writeIndex)
+        let read = atomicLoad(readIndex)
+        let write = atomicLoad(writeIndex)
         let available = max(0, Int(write - read))
         let toRead = min(count, available)
         if recordUnderrun, toRead < count {
-            OSAtomicAdd64Barrier(Int64(count - toRead), &underrunCount)
+            _ = atomicFetchAdd(underrunCount, Int64(count - toRead))
         }
         guard toRead > 0 else { return 0 }
 
@@ -162,21 +184,21 @@ final class RingBuffer {
             offset += chunk
             remaining -= chunk
         }
-        atomicStore(&readIndex, cursor)
+        atomicStore(readIndex, cursor)
         return toRead
     }
 
     /// Drops all queued samples without touching the realtime producer/consumer path.
     /// The main thread uses this at song/lifecycle boundaries.
     func clear() {
-        let write = atomicLoad(&writeIndex)
-        atomicStore(&readIndex, write)
-        atomicStore(&underrunCount, 0)
-        atomicStore(&overflowCount, 0)
+        let write = atomicLoad(writeIndex)
+        atomicStore(readIndex, write)
+        atomicStore(underrunCount, 0)
+        atomicStore(overflowCount, 0)
     }
 
-    func takeUnderrunCount() -> Int { Int(atomicExchange(&underrunCount, 0)) }
-    func takeOverflowCount() -> Int { Int(atomicExchange(&overflowCount, 0)) }
+    func takeUnderrunCount() -> Int { Int(atomicExchange(underrunCount, 0)) }
+    func takeOverflowCount() -> Int { Int(atomicExchange(overflowCount, 0)) }
 }
 
 // MARK: - Realtime globals (touched from the Core Audio IO thread)
@@ -188,68 +210,70 @@ private nonisolated(unsafe) var rtScratch: UnsafeMutablePointer<Float>?
 private nonisolated(unsafe) var rtScratchCapacity = 0
 private nonisolated(unsafe) var rtMonoScratch: UnsafeMutablePointer<Float>?
 private nonisolated(unsafe) var rtMonoScratchCapacity = 0
-private nonisolated(unsafe) var rtCallbackGeneration: Int64 = 0
+private nonisolated(unsafe) let rtCallbackGeneration = AtomicInt64Box()
 
 /// Meter writes use CAS on the bit representation of Float values. take() exchanges
 /// each field with zero, giving the main thread a complete interval snapshot without
 /// clearing a value that the audio thread has just added.
 private final class RealtimeMeter {
-    private var framesCaptured: Int64 = 0
-    private var framesRendered: Int64 = 0
-    private var energyBits: Int64 = 0
-    private var energyCount: Int64 = 0
-    private var peakBits: Int64 = 0
-    private var outEnergyBits: Int64 = 0
-    private var outCount: Int64 = 0
-    private var outPeakBits: Int64 = 0
-    private var outClipCount: Int64 = 0
-    private var outFrames: Int64 = 0
+    private let framesCaptured = AtomicInt64Box()
+    private let framesRendered = AtomicInt64Box()
+    private let energyBits = AtomicInt64Box()
+    private let energyCount = AtomicInt64Box()
+    private let peakBits = AtomicInt64Box()
+    private let outEnergyBits = AtomicInt64Box()
+    private let outCount = AtomicInt64Box()
+    private let outPeakBits = AtomicInt64Box()
+    private let outClipCount = AtomicInt64Box()
+    private let outFrames = AtomicInt64Box()
 
-    @inline(__always) private func addFloat(_ field: UnsafeMutablePointer<Int64>, _ value: Float) {
+    @inline(__always) private func addFloat(_ field: AtomicInt64Box, _ value: Float) {
         while true {
             let oldBits = atomicLoad(field)
             let old = Float(bitPattern: UInt32(truncatingIfNeeded: oldBits))
+            var expected = oldBits
             let newBits = Int64(Int32(bitPattern: (old + value).bitPattern))
-            if OSAtomicCompareAndSwap64Barrier(oldBits, newBits, field) { return }
+            if atomicCompareExchange(field, &expected, newBits) { return }
         }
     }
 
-    @inline(__always) private func maxFloat(_ field: UnsafeMutablePointer<Int64>, _ value: Float) {
+    @inline(__always) private func maxFloat(_ field: AtomicInt64Box, _ value: Float) {
         while true {
             let oldBits = atomicLoad(field)
             let old = Float(bitPattern: UInt32(truncatingIfNeeded: oldBits))
             if value <= old { return }
-            if OSAtomicCompareAndSwap64Barrier(oldBits, Int64(Int32(bitPattern: value.bitPattern)), field) { return }
+            var expected = oldBits
+            if atomicCompareExchange(field, &expected, Int64(Int32(bitPattern: value.bitPattern))) { return }
         }
     }
 
     func reset() {
-        atomicStore(&framesCaptured, 0); atomicStore(&framesRendered, 0)
-        atomicStore(&energyBits, 0); atomicStore(&energyCount, 0); atomicStore(&peakBits, 0)
-        atomicStore(&outEnergyBits, 0); atomicStore(&outCount, 0); atomicStore(&outPeakBits, 0)
-        atomicStore(&outClipCount, 0); atomicStore(&outFrames, 0)
+        atomicStore(framesCaptured, 0); atomicStore(framesRendered, 0)
+        atomicStore(energyBits, 0); atomicStore(energyCount, 0); atomicStore(peakBits, 0)
+        atomicStore(outEnergyBits, 0); atomicStore(outCount, 0); atomicStore(outPeakBits, 0)
+        atomicStore(outClipCount, 0); atomicStore(outFrames, 0)
     }
 
     func addInput(frames: Int, energy: Float, count: Int, peak: Float) {
-        OSAtomicAdd64Barrier(Int64(frames), &framesCaptured)
-        addFloat(&energyBits, energy); OSAtomicAdd64Barrier(Int64(count), &energyCount); maxFloat(&peakBits, peak)
+        _ = atomicFetchAdd(framesCaptured, Int64(frames))
+        addFloat(energyBits, energy); _ = atomicFetchAdd(energyCount, Int64(count)); maxFloat(peakBits, peak)
     }
-    func addRendered(frames: Int) { OSAtomicAdd64Barrier(Int64(frames), &framesRendered) }
+    func addRendered(frames: Int) { _ = atomicFetchAdd(framesRendered, Int64(frames)) }
     func addOutput(frames: Int, energy: Float, count: Int, peak: Float, clips: Int) {
-        OSAtomicAdd64Barrier(Int64(frames), &outFrames); addFloat(&outEnergyBits, energy)
-        OSAtomicAdd64Barrier(Int64(count), &outCount); maxFloat(&outPeakBits, peak)
-        OSAtomicAdd64Barrier(Int64(clips), &outClipCount)
+        _ = atomicFetchAdd(outFrames, Int64(frames)); addFloat(outEnergyBits, energy)
+        _ = atomicFetchAdd(outCount, Int64(count)); maxFloat(outPeakBits, peak)
+        _ = atomicFetchAdd(outClipCount, Int64(clips))
     }
 
     func take() -> (frames: Int, rendered: Int, energy: Float, count: Int, peak: Float,
                    outFrames: Int, outEnergy: Float, outCount: Int, outPeak: Float, clips: Int) {
-        func takeFloat(_ field: UnsafeMutablePointer<Int64>) -> Float {
+        func takeFloat(_ field: AtomicInt64Box) -> Float {
             Float(bitPattern: UInt32(truncatingIfNeeded: atomicExchange(field, 0)))
         }
-        return (Int(atomicExchange(&framesCaptured, 0)), Int(atomicExchange(&framesRendered, 0)),
-                takeFloat(&energyBits), Int(atomicExchange(&energyCount, 0)), takeFloat(&peakBits),
-                Int(atomicExchange(&outFrames, 0)), takeFloat(&outEnergyBits), Int(atomicExchange(&outCount, 0)),
-                takeFloat(&outPeakBits), Int(atomicExchange(&outClipCount, 0)))
+        return (Int(atomicExchange(framesCaptured, 0)), Int(atomicExchange(framesRendered, 0)),
+                takeFloat(energyBits), Int(atomicExchange(energyCount, 0)), takeFloat(peakBits),
+                Int(atomicExchange(outFrames, 0)), takeFloat(outEnergyBits), Int(atomicExchange(outCount, 0)),
+                takeFloat(outPeakBits), Int(atomicExchange(outClipCount, 0)))
     }
 }
 
@@ -259,7 +283,7 @@ private nonisolated(unsafe) let rtMeter = RealtimeMeter()
 
 /// Downmix one interleaved stereo block to mono and append it to the analysis ring.
 private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels: Int, ring analysisRing: RingBuffer, generation: Int64) {
-    guard atomicLoad(&rtCallbackGeneration) == generation else { return }
+    guard atomicLoad(rtCallbackGeneration) == generation else { return }
     guard channels > 0 else { return }
     let frames = count / channels
     guard frames > 0 else { return }
@@ -273,7 +297,7 @@ private func feedAnalysis(_ samples: UnsafePointer<Float>, count: Int, channels:
         for channel in 0..<channels { sum += samples[base + channel] }
         mono[frame] = sum * scale
     }
-    guard atomicLoad(&rtCallbackGeneration) == generation else { return }
+    guard atomicLoad(rtCallbackGeneration) == generation else { return }
     analysisRing.write(mono, count: frames)
 }
 
@@ -298,7 +322,7 @@ private func sourceRenderBlock(
     audioBufferList: UnsafeMutablePointer<AudioBufferList>
 ) -> OSStatus {
     let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
-    if atomicLoad(&rtCallbackGeneration) != generation {
+    if atomicLoad(rtCallbackGeneration) != generation {
         for buffer in buffers {
             if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
         }
@@ -407,8 +431,8 @@ final class AudioChain {
     func start() throws {
         guard !isRunning else { return }
 
-        let generation = atomicLoad(&rtCallbackGeneration) + 1
-        atomicStore(&rtCallbackGeneration, generation)
+        let generation = atomicLoad(rtCallbackGeneration) + 1
+        atomicStore(rtCallbackGeneration, generation)
         var didStart = false
         defer { if !didStart { teardown() } }
 
@@ -643,7 +667,7 @@ final class AudioChain {
         let ioAnalysisRing = newAnalysisRing
         let ioGeneration = generation
         let ioBlock: AudioDeviceIOBlock = { _, inputData, _, outputData, _ in
-            guard atomicLoad(&rtCallbackGeneration) == ioGeneration else { return }
+            guard atomicLoad(rtCallbackGeneration) == ioGeneration else { return }
             let ring = ioRing
             let inputList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
             let channels = max(rtChannels, 1)
@@ -691,8 +715,8 @@ final class AudioChain {
     func stop() {
         // Invalidate callbacks before teardown. A late IOProc/render callback can then
         // return without touching rings or scratch buffers from the old generation.
-        let nextGeneration = atomicLoad(&rtCallbackGeneration) + 1
-        atomicStore(&rtCallbackGeneration, nextGeneration)
+        let nextGeneration = atomicLoad(rtCallbackGeneration) + 1
+        atomicStore(rtCallbackGeneration, nextGeneration)
         fadeOut(seconds: 0.06)
         teardown()
         isRunning = false
