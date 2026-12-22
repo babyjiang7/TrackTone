@@ -166,13 +166,14 @@ AVAudioSourceNode → AVAudioUnitEQ（10 段参量，31.5 Hz–16 kHz）
 - `OutputDeviceProfile.swift`：`detect(deviceID:uid:name:)` → `builtinSpeaker` / `headphone` / `other`
   - `uid == "BuiltInSpeakerDevice"` 时读 `kAudioDevicePropertyDataSource`：`ispk`→内置扬声器，`hdpn`→耳机（苹果硅同一 device id）
   - 蓝牙（`kAudioDevicePropertyTransportType == bluetooth`）→ 耳机；其它 → other
-- baseline：`builtinSpeaker` → Apple「小型扬声器」preset（去均值 + clamp ±3）：
-  `[3.0, 3.0, 2.95, 1.95, 0.7, −0.55, −1.8, −3.0, −3.0, −3.0]`；
-  `headphone` → VLC「headphones」10 段预设（log-f 插值到 ISO 频点 → 去均值 → clamp ±3）：
-  `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`；
-  `other` → 全 0。
+- baseline：
+  - `builtinSpeaker` → **全 0**（2026-12-23 去掉原来的 Apple「小型扬声器」baseline：叠上 preset+corr 太狠，
+    classical 那首合计 bass +8.5 / 1–4 kHz −6 dB → 发闷丢细节；MacBook 扬声器 Apple 本来就调过音）
+  - `headphone` → VLC「headphones」10 段预设（log-f 插值到 ISO 频点 → 去均值 → clamp ±3）：
+    `[0.0, 0.3, 3.0, 2.8, −3.0, −3.0, −3.0, −1.9, 2.0, 3.0]`（⚠️ 同款 V 形叠加，未实测）
+  - `other` → 全 0。
 - 生效：`AudioChain.effectiveTarget()` = clamp(preset + correction + baseline, ±12)；`summary` 里带 `[builtinSpeaker]`；
-  设备切换 → `restart()` 重新 detect。实测：pop band1 = −2.2 + 3.0 + corr。
+  设备切换 → `restart()` 重新 detect。实测：classical band1 = 2.7 + corr（无 baseline）。
 - 菜单里有一行不可点的 `输出：<中文 label>`（内置扬声器 / 耳机 / 其它设备），来自 `chain.outputProfileName`。
 
 ## OutputSwitch（设备切换测试工具）

@@ -313,3 +313,12 @@
   forGenre 两个默认 return 改 flat，日志文本改「默认 flat」，selftest 加 2 条（nil / Xyzzy → flat）→ 15 条 OK；
   00:19:35 重启 PID 40587（当前 J-Pop → 命中 pop）。
 
+### 第十六轮（00:22–00:26）：暂停 EQ 反而更好听 → 去掉内置扬声器 baseline
+
+- 用户：「暂停 EQ 了效果反而更好 细节更多」。算了一下当时实际增益（classical 那首）：
+  preset classical + 扬声器 baseline + corr = [+8.5, +7.5, +5.75, +1.85, −4.5, −5.75, −6.0, −5.0, −2.6, +1.5]
+  → bass +8.5 dB、1–4 kHz −6 dB → 闷、丢细节。
+- 根因：三层（preset + 小型扬声器 baseline + corr）全相加，太狠。
+- 修：`OutputDeviceProfile.baseline` 的 builtinSpeaker 改为全 0（MacBook 扬声器 Apple 已调音）；headphone 的 VLC 曲线留着（同样有叠太狠风险，待实测）。
+- 重编重启 00:25:31（PID 44489）；实测 classical band1 gain +5.3 = 2.7 + corr 2.6（无 baseline）✓。
+
